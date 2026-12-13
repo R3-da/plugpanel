@@ -91,33 +91,41 @@ pub struct ModelOption {
 /// template so every harness gets the spelling it expects. Empty when the
 /// provider's list is not known.
 pub fn model_options(catalog: &Catalog, tool: &str, provider: &str) -> Vec<ModelOption> {
-    let template = catalog
-        .tool_providers(tool)
-        .ok()
-        .and_then(|providers| providers.get(provider))
-        .and_then(|spec| spec.get("model_id"))
-        .and_then(Value::as_str)
-        .unwrap_or("{slug}");
-    let Some(models) = catalog.provider(provider).get("models").and_then(Value::as_array) else {
-        return Vec::new();
+    let link = catalog.tool_providers(tool).ok().and_then(|providers| providers.get(provider));
+    let template = link.and_then(|spec| spec.get("model_id")).and_then(Value::as_str).unwrap_or("{slug}");
+    let mut options: Vec<ModelOption> = Vec::new();
+    // The link's own curated list first: it is already in the harness's
+    // spelling (Codex's model-picker list, for example), so it may hold
+    // entries the provider list does not.
+    if let Some(models) = link.and_then(|spec| spec.get("models")).and_then(Value::as_array) {
+        for entry in models {
+            push_option(&mut options, entry, None, provider);
+        }
+    }
+    if let Some(models) = catalog.provider(provider).get("models").and_then(Value::as_array) {
+        for entry in models {
+            push_option(&mut options, entry, Some(template), provider);
+        }
+    }
+    options
+}
+
+fn push_option(options: &mut Vec<ModelOption>, entry: &Value, template: Option<&str>, provider: &str) {
+    let (slug, label) = match entry {
+        Value::String(slug) => (slug.clone(), slug.clone()),
+        Value::Object(spec) => {
+            let Some(slug) = str_of(spec, "slug") else { return };
+            (slug.to_string(), str_of(spec, "name").unwrap_or(slug).to_string())
+        }
+        _ => return,
     };
-    models
-        .iter()
-        .filter_map(|entry| match entry {
-            Value::String(slug) => Some(ModelOption {
-                id: template.replace("{slug}", slug).replace("{provider}", provider),
-                label: slug.clone(),
-            }),
-            Value::Object(spec) => {
-                let slug = str_of(spec, "slug")?;
-                Some(ModelOption {
-                    id: template.replace("{slug}", slug).replace("{provider}", provider),
-                    label: str_of(spec, "name").unwrap_or(slug).to_string(),
-                })
-            }
-            _ => None,
-        })
-        .collect()
+    let id = match template {
+        Some(template) => template.replace("{slug}", &slug).replace("{provider}", provider),
+        None => slug,
+    };
+    if !options.iter().any(|option| option.id == id) {
+        options.push(ModelOption { id, label });
+    }
 }
 
 /// How config files should invoke plugpanel (for `plugpanel key ...`).

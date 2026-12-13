@@ -66,6 +66,30 @@ fn models_lists_options_rendered_for_each_harness() {
 }
 
 #[test]
+fn models_include_the_links_own_curated_list() {
+    let home = Home::new();
+    // A Codex-only model, like the extra entries a user keeps in their
+    // catalog for the ChatGPT app's picker.
+    home.write(
+        "catalog.toml",
+        "[tools.codex.providers.go]\nmodels = [\n  { slug = \"kimi-k3.1-pro\", name = \"Kimi K3.1 Pro\" },\n]\n",
+    );
+    let listing = home.ok(&["models", "codex", "go"]);
+    contains(&listing, "kimi-k3.1-pro");
+    // The provider list still fills in the rest.
+    contains(&listing, "deepseek-v4.1-flash");
+    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "go", "--json"])).unwrap();
+    let ids: Vec<&str> = json["codex"]["go"]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.iter().filter(|id| **id == "kimi-k3.1-pro").count(), 1);
+    assert!(ids.contains(&"glm-5.3"));
+}
+
+#[test]
 fn model_pick_applies_to_the_current_link_and_resets() {
     let home = Home::new();
     home.ok(&["use", "codex", "go"]);
