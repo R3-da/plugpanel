@@ -5,3 +5,6 @@ result-*
 .direnv/
 rust/target/
 rust/desktop/gen/
+
+# Python build metadata (the Python implementation is the v0.1.0 tag).
+*.egg-info/

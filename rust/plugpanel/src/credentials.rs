@@ -115,7 +115,7 @@ pub fn resolve(catalog: &Catalog, name: &str, env: &Env) -> Result<(Option<Strin
     let Some(spec) = catalog.credentials().get(name).and_then(Value::as_object) else {
         bail!("unknown credential '{name}'");
     };
-    // A key saved in hbridge wins over every catalog source.
+    // A key saved in plugpanel wins over every catalog source.
     let mut tried = vec![keystore::describe()];
     if let Some(saved) = keystore::get(name)? {
         return Ok((Some(saved), tried));

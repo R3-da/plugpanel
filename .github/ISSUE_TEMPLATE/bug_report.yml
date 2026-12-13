@@ -1,5 +1,5 @@
 name: Bug report
-description: Something hbridge or the desktop app does wrong
+description: Something plugpanel or the desktop app does wrong
 labels: [bug]
 body:
   - type: textarea
@@ -12,13 +12,13 @@ body:
   - type: textarea
     id: status
     attributes:
-      label: hbridge status
-      description: Output of `hbridge status` (and `hbridge doctor` if relevant). It never prints keys.
+      label: plugpanel status
+      description: Output of `plugpanel status` (and `plugpanel doctor` if relevant). It never prints keys.
       render: text
   - type: input
     id: version
     attributes:
       label: Version and platform
-      description: "`hbridge --version`, your OS, and the harness versions involved."
+      description: "`plugpanel --version`, your OS, and the harness versions involved."
     validations:
       required: true

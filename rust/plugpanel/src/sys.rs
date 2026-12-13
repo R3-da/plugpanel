@@ -12,7 +12,7 @@ use std::process::Command;
 /// Separator between entries of $PATH.
 pub const PATH_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
 
-/// Restore the default SIGPIPE action, so `hbridge ... | head` exits quietly
+/// Restore the default SIGPIPE action, so `plugpanel ... | head` exits quietly
 /// instead of failing on a closed pipe. Nothing to do on Windows.
 pub fn default_sigpipe() {
     #[cfg(unix)]
@@ -83,7 +83,7 @@ pub fn is_executable(path: &Path) -> bool {
 }
 
 /// Run `command` in place of this process. Unix replaces the process; on
-/// Windows hbridge waits for it and exits with its code. Returns only on
+/// Windows plugpanel waits for it and exits with its code. Returns only on
 /// failure to start.
 pub fn exec(command: &mut Command) -> io::Error {
     #[cfg(unix)]
@@ -93,7 +93,7 @@ pub fn exec(command: &mut Command) -> io::Error {
     }
     #[cfg(windows)]
     {
-        // Ctrl-C goes to the harness; hbridge itself keeps waiting for it.
+        // Ctrl-C goes to the harness; plugpanel itself keeps waiting for it.
         unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 1) };
         match command.status() {
             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
@@ -102,7 +102,7 @@ pub fn exec(command: &mut Command) -> io::Error {
     }
 }
 
-/// Start `command` in its own process group, so Ctrl-C in hbridge's
+/// Start `command` in its own process group, so Ctrl-C in plugpanel's
 /// terminal doesn't reach it.
 pub fn detach(command: &mut Command) -> &mut Command {
     #[cfg(unix)]

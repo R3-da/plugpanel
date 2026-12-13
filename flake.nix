@@ -1,5 +1,5 @@
 {
-  description = "harness-bridge (hbridge): switch coding-agent harnesses between subscriptions, OpenCode Go and OpenRouter";
+  description = "plugpanel: switch coding-agent harnesses between subscriptions, OpenCode Go and OpenRouter";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -16,11 +16,11 @@
     in
     {
       packages = forAll (pkgs: rec {
-        # The hbridge CLI. Its build runs every test (rust/hbridge/tests).
-        harness-bridge = pkgs.callPackage ./nix/package-rust.nix { };
+        # The plugpanel CLI. Its build runs every test (rust/plugpanel/tests).
+        plugpanel = pkgs.callPackage ./nix/package-rust.nix { };
         # The desktop app (menu bar switch + routing page window).
-        harness-bridge-desktop = pkgs.callPackage ./nix/package-desktop.nix { };
-        default = harness-bridge;
+        plugpanel-desktop = pkgs.callPackage ./nix/package-desktop.nix { };
+        default = plugpanel;
       });
 
       # Everything the project needs to build and test comes from here, not
@@ -30,7 +30,7 @@
           packages =
             with pkgs;
             [
-              # The hbridge crate (rust/hbridge)
+              # The plugpanel crate (rust/plugpanel)
               cargo
               rustc
               clippy
@@ -88,12 +88,12 @@
 
       # `nix flake check` builds both packages; the CLI build runs every test.
       checks = forAll (pkgs: {
-        harness-bridge = self.packages.${pkgs.stdenv.hostPlatform.system}.harness-bridge;
-        harness-bridge-desktop = self.packages.${pkgs.stdenv.hostPlatform.system}.harness-bridge-desktop;
+        plugpanel = self.packages.${pkgs.stdenv.hostPlatform.system}.plugpanel;
+        plugpanel-desktop = self.packages.${pkgs.stdenv.hostPlatform.system}.plugpanel-desktop;
       });
 
       overlays.default = final: _prev: {
-        harness-bridge = final.callPackage ./nix/package-rust.nix { };
+        plugpanel = final.callPackage ./nix/package-rust.nix { };
       };
 
       homeManagerModules.default = import ./nix/hm-module.nix self;

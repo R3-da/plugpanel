@@ -1,22 +1,25 @@
-//! Keys saved by hbridge itself (`hbridge key set`, the routing page).
+//! Keys saved by plugpanel itself (`plugpanel key set`, the routing page).
 //!
 //! A saved key wins over every source the catalog lists, so adding one in
-//! hbridge always takes effect and removing it falls back to the catalog.
+//! plugpanel always takes effect and removing it falls back to the catalog.
 //!
 //! Storage: the macOS Keychain (`security`) or the Linux Secret Service
-//! (`secret-tool`), service "hbridge", account = credential name. Without
-//! either, or with HBRIDGE_KEYSTORE=file, a 0600 file per credential under
-//! $XDG_CONFIG_HOME/hbridge/keys/. Key values never appear in argv, logs,
+//! (`secret-tool`), service "plugpanel", account = credential name. Without
+//! either, or with PLUGPANEL_KEYSTORE=file, a 0600 file per credential under
+//! $XDG_CONFIG_HOME/plugpanel/keys/. Key values never appear in argv, logs,
 //! errors or config files.
 
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::util::{argv, expand, run, which_any, Output};
+use crate::util::{argv, config_dir, env_first, run, which_any, Output};
 use crate::{bail, Error, Result};
 
-const SERVICE: &str = "hbridge";
+const SERVICE: &str = "plugpanel";
+/// The service name used before the rename; keys saved then are still read
+/// and removed, so an upgrade does not lose them.
+const LEGACY_SERVICE: &str = "hbridge";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
@@ -26,10 +29,10 @@ pub enum Backend {
 }
 
 pub fn backend() -> Backend {
-    match std::env::var("HBRIDGE_KEYSTORE").as_deref() {
-        Ok("file") => return Backend::File,
-        Ok("keychain") => return Backend::Keychain,
-        Ok("secret-service") => return Backend::SecretService,
+    match env_first(&["PLUGPANEL_KEYSTORE", "HBRIDGE_KEYSTORE"]).as_deref() {
+        Some("file") => return Backend::File,
+        Some("keychain") => return Backend::Keychain,
+        Some("secret-service") => return Backend::SecretService,
         _ => {}
     }
     if cfg!(target_os = "macos") && which_any("security").is_some() {
@@ -44,15 +47,14 @@ pub fn backend() -> Backend {
 
 pub fn describe() -> String {
     match backend() {
-        Backend::Keychain => "hbridge (macOS Keychain)".into(),
-        Backend::SecretService => "hbridge (Secret Service)".into(),
-        Backend::File => format!("hbridge ({})", dir().display()),
+        Backend::Keychain => "plugpanel (macOS Keychain)".into(),
+        Backend::SecretService => "plugpanel (Secret Service)".into(),
+        Backend::File => format!("plugpanel ({})", dir().display()),
     }
 }
 
 fn dir() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME").ok().filter(|v| !v.is_empty());
-    expand(base.unwrap_or_else(|| "~/.config".into())).join("hbridge").join("keys")
+    config_dir().join("keys")
 }
 
 /// `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`
@@ -90,15 +92,25 @@ fn found(output: &Output) -> Option<String> {
     (output.success() && !value.is_empty()).then(|| value.to_string())
 }
 
+fn keychain_get(service: &str, name: &str) -> Result<Option<String>> {
+    Ok(found(&call(&["security", "find-generic-password", "-s", service, "-a", name, "-w"], None)?))
+}
+
+fn secret_get(service: &str, name: &str) -> Result<Option<String>> {
+    Ok(found(&call(&["secret-tool", "lookup", "service", service, "account", name], None)?))
+}
+
 pub fn get(name: &str) -> Result<Option<String>> {
     check_name(name)?;
     Ok(match backend() {
-        Backend::Keychain => {
-            found(&call(&["security", "find-generic-password", "-s", SERVICE, "-a", name, "-w"], None)?)
-        }
-        Backend::SecretService => {
-            found(&call(&["secret-tool", "lookup", "service", SERVICE, "account", name], None)?)
-        }
+        Backend::Keychain => match keychain_get(SERVICE, name)? {
+            Some(key) => Some(key),
+            None => keychain_get(LEGACY_SERVICE, name)?,
+        },
+        Backend::SecretService => match secret_get(SERVICE, name)? {
+            Some(key) => Some(key),
+            None => secret_get(LEGACY_SERVICE, name)?,
+        },
         Backend::File => {
             let path = dir().join(name);
             if path.is_file() {
@@ -120,7 +132,7 @@ pub fn put(name: &str, key: &str) -> Result<String> {
         Backend::Keychain => {
             // `security -i` reads the command from stdin, so the key never reaches argv.
             let command = format!(
-                "add-generic-password -U -s {SERVICE} -a {name} -l \"hbridge {name}\" -w \"{key}\"\n"
+                "add-generic-password -U -s {SERVICE} -a {name} -l \"plugpanel {name}\" -w \"{key}\"\n"
             );
             let output = call(&["security", "-i"], Some(&command))?;
             let text = format!("{}{}", output.stderr, output.stdout).to_lowercase();
@@ -129,7 +141,7 @@ pub fn put(name: &str, key: &str) -> Result<String> {
             }
         }
         Backend::SecretService => {
-            let label = format!("--label=hbridge {name}");
+            let label = format!("--label=plugpanel {name}");
             let output =
                 call(&["secret-tool", "store", &label, "service", SERVICE, "account", name], Some(&key))?;
             if !output.success() {
@@ -151,11 +163,16 @@ pub fn remove(name: &str) -> Result<bool> {
     check_name(name)?;
     Ok(match backend() {
         Backend::Keychain => {
-            call(&["security", "delete-generic-password", "-s", SERVICE, "-a", name], None)?.success()
+            let removed =
+                call(&["security", "delete-generic-password", "-s", SERVICE, "-a", name], None)?.success();
+            removed
+                || call(&["security", "delete-generic-password", "-s", LEGACY_SERVICE, "-a", name], None)?
+                    .success()
         }
         Backend::SecretService => {
             let existed = get(name)?.is_some();
             call(&["secret-tool", "clear", "service", SERVICE, "account", name], None)?;
+            call(&["secret-tool", "clear", "service", LEGACY_SERVICE, "account", name], None)?;
             existed
         }
         Backend::File => {

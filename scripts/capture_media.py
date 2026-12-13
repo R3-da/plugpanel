@@ -1,9 +1,9 @@
 """Record the README media: docs/assets/screenshot-{light,dark}.png and demo.gif.
 
-Runs `hbridge ui` against a throwaway demo home (fake harness binaries, dummy
+Runs `plugpanel ui` against a throwaway demo home (fake harness binaries, dummy
 keys) and drives it with Playwright, so no real configuration is involved.
 
-    (cd rust && cargo build -p hbridge)
+    (cd rust && cargo build -p plugpanel)
     nix develop .#media -c python scripts/capture_media.py
 
 The media dev shell provides Playwright, Pillow and a browser (CHROME on
@@ -15,14 +15,14 @@ from playwright.sync_api import sync_playwright
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-HBRIDGE = str(ROOT / "rust" / "target" / "debug" / "hbridge")  # cargo build first
+PLUGPANEL = str(ROOT / "rust" / "target" / "debug" / "plugpanel")  # cargo build first
 OUT = ROOT / "docs" / "assets"
 CHROME = os.environ.get("CHROME")  # optional: use an installed Chrome instead of Playwright's
-H = Path("/tmp/hbridge-demo/home")  # shown as ~ in the UI
+H = Path("/tmp/plugpanel-demo/home")  # shown as ~ in the UI
 
 def reset_home():
     shutil.rmtree(H.parent, ignore_errors=True)
-    for sub in ("bin", ".claude", ".codex", ".pi/agent", ".hermes", ".copilot", ".config/hbridge", ".config/opencode"):
+    for sub in ("bin", ".claude", ".codex", ".pi/agent", ".hermes", ".copilot", ".config/plugpanel", ".config/opencode"):
         (H / sub).mkdir(parents=True, exist_ok=True)
     # Kilo stays uninstalled, to show how the page draws a missing harness.
     for b in ("claude", "codex", "opencode", "pi", "copilot"):
@@ -42,10 +42,10 @@ elif a[:2] == ["config", "get"]: print(d.get(a[2], ""))
     (H / ".copilot/settings.json").write_text(json.dumps({"model": "auto"}))
 
 def start_server():
-    env = {"HOME": str(H), "PATH": f"{H}/bin:/usr/bin:/bin", "HBRIDGE_KEYSTORE": "file",
+    env = {"HOME": str(H), "PATH": f"{H}/bin:/usr/bin:/bin", "PLUGPANEL_KEYSTORE": "file",
            "HERMES_HOME": str(H / ".hermes"), "COPILOT_HOME": str(H / ".copilot"),
            "OPENCODE_GO_API_KEY": "demo-key-1", "OPENROUTER_API_KEY": "demo-key-2"}
-    proc = subprocess.Popen([HBRIDGE, "ui", "--no-open"], env=env, stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen([PLUGPANEL, "ui", "--no-open"], env=env, stdout=subprocess.PIPE, text=True)
     url = re.search(r"(http://\S+)", proc.stdout.readline()).group(1)
     return proc, url
 

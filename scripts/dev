@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Run hbridge from this checkout instead of the installed copy.
+# Run plugpanel from this checkout instead of the installed copy.
 #
-#   dev <args>          sandboxed: harness configs live in $HB_SANDBOX
+#   dev <args>          sandboxed: harness configs live in $PLUGPANEL_SANDBOX
 #   dev --real <args>   uses your real configs (~/.claude, ~/.codex, ...)
 #   dev --reset         deletes the sandbox
 #
-# HB_SANDBOX defaults to ~/.hbridge-sandbox. The CLI is rebuilt first (quietly).
+# PLUGPANEL_SANDBOX defaults to ~/.plugpanel-sandbox. The CLI is rebuilt first (quietly).
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-sandbox="${HB_SANDBOX:-$HOME/.hbridge-sandbox}"
-cargo build --quiet --manifest-path "$repo/rust/Cargo.toml" -p hbridge
-hbridge=("$repo/rust/target/debug/hbridge")
+sandbox="${PLUGPANEL_SANDBOX:-$HOME/.plugpanel-sandbox}"
+cargo build --quiet --manifest-path "$repo/rust/Cargo.toml" -p plugpanel
+plugpanel=("$repo/rust/target/debug/plugpanel")
 
 case "${1:-}" in
   --real)
     shift
-    exec "${hbridge[@]}" "$@"
+    exec "${plugpanel[@]}" "$@"
     ;;
   --reset)
     rm -rf "$sandbox"
@@ -27,9 +27,9 @@ esac
 
 # The sandbox catalog includes your real one (read-only), so binary paths,
 # keys and models stay current. Add sandbox-only overrides below the marker.
-marker="# hbridge dev sandbox catalog"
-real_catalog="${HBRIDGE_CATALOG:-${XDG_CONFIG_HOME:-$HOME/.config}/hbridge/catalog.toml}"
-sandbox_catalog="$sandbox/.config/hbridge/catalog.toml"
+marker="# plugpanel dev sandbox catalog"
+real_catalog="${PLUGPANEL_CATALOG:-${XDG_CONFIG_HOME:-$HOME/.config}/plugpanel/catalog.toml}"
+sandbox_catalog="$sandbox/.config/plugpanel/catalog.toml"
 mkdir -p "$(dirname "$sandbox_catalog")"
 if ! head -n 1 "$sandbox_catalog" 2>/dev/null | grep -qxF "$marker"; then
   # Older sandboxes held a stale copy of the real catalog; keep it as a backup.
@@ -56,7 +56,7 @@ export CLAUDE_CONFIG_DIR="$sandbox/.claude"
 export CODEX_HOME="$sandbox/.codex"
 export PI_CODING_AGENT_DIR="$sandbox/.pi"
 export HERMES_HOME="$sandbox/.hermes"
-unset HBRIDGE_CATALOG
+unset PLUGPANEL_CATALOG
 # Keys saved from the sandbox stay in the sandbox, not your Keychain.
-export HBRIDGE_KEYSTORE=file
-exec "${hbridge[@]}" "$@"
+export PLUGPANEL_KEYSTORE=file
+exec "${plugpanel[@]}" "$@"

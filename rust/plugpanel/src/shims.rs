@@ -26,7 +26,7 @@ pub fn default_switch(tool: &str) -> Option<&'static str> {
 
 pub struct Shim {
     pub name: String,
-    /// Arguments after the hbridge command.
+    /// Arguments after the plugpanel command.
     pub args: Vec<String>,
     /// Insert `--` before "$@".
     pub passthrough_sep: bool,
@@ -141,7 +141,7 @@ pub fn install(
     for shim in plan(catalog, tools, wrap) {
         let path = directory.join(shim.file_name());
         if path.exists() && !is_shim(&path) && !force {
-            bail!("{} exists and was not written by hbridge (use --force to replace it)", path.display());
+            bail!("{} exists and was not written by plugpanel (use --force to replace it)", path.display());
         }
         fs::write(&path, shim.render(&command)).map_err(io)?;
         crate::sys::make_executable(&path).map_err(io)?;
@@ -175,10 +175,10 @@ mod tests {
             args: vec!["run".into(), "codex".into(), "go".into()],
             passthrough_sep: true,
         };
-        let command = vec![r"C:\Program Files\hbridge\hbridge.exe".to_string()];
+        let command = vec![r"C:\Program Files\plugpanel\plugpanel.exe".to_string()];
         assert_eq!(
             shim.render_cmd(&command),
-            "@echo off\r\nrem # hbridge-shim\r\n\"C:\\Program Files\\hbridge\\hbridge.exe\" run codex go -- %*\r\n"
+            "@echo off\r\nrem # plugpanel-shim\r\n\"C:\\Program Files\\plugpanel\\plugpanel.exe\" run codex go -- %*\r\n"
         );
         assert_eq!(cmd_quote("50%"), "50%%");
         assert_eq!(cmd_quote("a&b"), "\"a&b\"");

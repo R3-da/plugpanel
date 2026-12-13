@@ -1,7 +1,7 @@
-//! `hbridge ui`: a local web page for linking harnesses to providers.
+//! `plugpanel ui`: a local web page for linking harnesses to providers.
 //!
 //! The server listens on 127.0.0.1 only, and every API call must carry the
-//! random token from the URL that `hbridge ui` prints and opens. Requests
+//! random token from the URL that `plugpanel ui` prints and opens. Requests
 //! whose Host header is not the loopback address are refused, which blocks
 //! DNS rebinding from a web page. Keys never leave the server: the page only
 //! learns whether a credential resolves and from which kind of source.
@@ -153,7 +153,7 @@ pub struct Login {
 impl Login {
     fn start(argv: &[String]) -> Result<Login> {
         let suffix: String = random_bytes(8).iter().map(|b| format!("{b:02x}")).collect();
-        let log = std::env::temp_dir().join(format!("hbridge-login-{suffix}.log"));
+        let log = std::env::temp_dir().join(format!("plugpanel-login-{suffix}.log"));
         let file = fs::File::create(&log).map_err(|e| Error(format!("cannot capture the login: {e}")))?;
         let err = file.try_clone().map_err(|e| Error(e.to_string()))?;
         let mut command = Command::new(&argv[0]);
@@ -221,13 +221,13 @@ fn store_package(path: &Path) -> Option<String> {
     (parts.len() > 3 && parts[1] == "nix" && parts[2] == "store").then(|| format!("/nix/store/{}", parts[3]))
 }
 
-/// The newer installed hbridge, when this page runs an older build.
+/// The newer installed plugpanel, when this page runs an older build.
 ///
-/// `hbridge ui` keeps running across a package update, and an old page would
+/// `plugpanel ui` keeps running across a package update, and an old page would
 /// keep switching with old code. Only Nix store builds are compared.
 pub fn outdated_by() -> Option<String> {
     let running = store_package(&std::env::current_exe().ok()?)?;
-    let installed = store_package(Path::new(&which_any("hbridge")?))?;
+    let installed = store_package(Path::new(&which_any("plugpanel")?))?;
     (installed != running).then_some(installed)
 }
 
@@ -496,7 +496,7 @@ impl Server {
         let token = if token_in_query {
             query_param(&request.query, "token")
         } else {
-            request.headers.get("x-hbridge-token").cloned().unwrap_or_default()
+            request.headers.get("x-plugpanel-token").cloned().unwrap_or_default()
         };
         if !same_secret(&token, &self.token) {
             return Some(json_response(403, json!({"error": "missing or wrong token"})));
@@ -510,7 +510,7 @@ impl Server {
                 if let Some(denied) = self.guard(&request, true) {
                     return denied;
                 }
-                let body = UI_HTML.replace("__HBRIDGE_TOKEN__", &self.token);
+                let body = UI_HTML.replace("__PLUGPANEL_TOKEN__", &self.token);
                 Response { status: 200, content_type: "text/html; charset=utf-8", body: body.into_bytes() }
             }
             ("GET", "/api/state") => {
@@ -608,7 +608,7 @@ fn key_set(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
 
 fn key_remove(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
     let name = credential(catalog, body)?;
-    Ok(if keystore::remove(&name)? { "removed".into() } else { "nothing saved in hbridge".into() })
+    Ok(if keystore::remove(&name)? { "removed".into() } else { "nothing saved in plugpanel".into() })
 }
 
 /// Start the harness's own login in the background; it opens the browser.
@@ -682,7 +682,7 @@ pub fn run_server(server: Arc<Server>, listener: TcpListener) {
 pub fn serve(port: u16, catalog_path: Option<PathBuf>, open: bool) -> Result<()> {
     let (server, listener) = bind(port, catalog_path)?;
     let url = server.url();
-    println!("hbridge ui: {url}");
+    println!("plugpanel ui: {url}");
     println!("Press Ctrl+C to stop.");
     let _ = std::io::stdout().flush();
     if open {

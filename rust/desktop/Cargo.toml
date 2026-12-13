@@ -1,6 +1,6 @@
 [package]
-name = "hbridge-desktop"
-description = "Harness Bridge desktop app: a menu bar switch for coding-agent providers, plus the routing page"
+name = "plugpanel-desktop"
+description = "Plugpanel desktop app: a menu bar switch for coding-agent providers, plus the routing page"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,14 +12,14 @@ readme.workspace = true
 publish = false
 
 [[bin]]
-name = "hbridge-desktop"
+name = "plugpanel-desktop"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-hbridge = { path = "../hbridge" }
+plugpanel = { path = "../plugpanel" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 

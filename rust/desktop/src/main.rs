@@ -1,10 +1,10 @@
-//! Harness Bridge desktop app.
+//! Plugpanel desktop app.
 //!
 //! A menu bar (tray) icon with one sub-menu per installed harness: its
 //! providers, the current one ticked, a click switches it, exactly like
-//! `hbridge use`. "Open routing page" shows hbridge's drag-to-link page in a
+//! `plugpanel use`. "Open routing page" shows plugpanel's drag-to-link page in a
 //! native window. The page's server runs inside this process on a private
-//! port with its own token, so there is no separate `hbridge ui` to keep
+//! port with its own token, so there is no separate `plugpanel ui` to keep
 //! up to date.
 
 // No console window next to the tray icon on Windows.
@@ -17,16 +17,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use hbridge::catalog::Catalog;
-use hbridge::tools::{self, which_harness};
-use hbridge::util::{realpath, which_any};
+use plugpanel::catalog::Catalog;
+use plugpanel::tools::{self, which_harness};
+use plugpanel::util::{realpath, which_any};
 use serde_json::Value;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, Wry};
 
-const TRAY_ID: &str = "hbridge";
+const TRAY_ID: &str = "plugpanel";
 const WINDOW: &str = "routing";
 /// How often the menu re-reads every harness's config (a CLI switch, or an
 /// edit by hand, shows up without reopening the app).
@@ -143,13 +143,13 @@ fn build_menu(app: &AppHandle, snap: &Snapshot) -> tauri::Result<Menu<Wry>> {
         menu.append(&MenuItem::with_id(
             app,
             "update",
-            "hbridge was updated: restart to use it",
+            "plugpanel was updated: restart to use it",
             true,
             None::<&str>,
         )?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Quit Harness Bridge", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", "Quit Plugpanel", true, None::<&str>)?)?;
     Ok(menu)
 }
 
@@ -176,7 +176,7 @@ fn refresh(app: &AppHandle, last: Arc<Mutex<Option<Snapshot>>>) {
                     .filter(|e| e.installed)
                     .map(|e| format!("{}: {}", e.label, e.current.as_deref().unwrap_or("?")))
                     .collect();
-                let _ = tray.set_tooltip(Some(format!("Harness Bridge\n{}", summary.join("\n"))));
+                let _ = tray.set_tooltip(Some(format!("Plugpanel\n{}", summary.join("\n"))));
             }
         });
     });
@@ -202,10 +202,10 @@ fn tray_icon() -> tauri::Result<Image<'static>> {
 fn notify(message: &str) {
     if cfg!(target_os = "macos") {
         let text = message.replace('\\', "\\\\").replace('"', "\\\"");
-        let script = format!("display notification \"{text}\" with title \"Harness Bridge\"");
+        let script = format!("display notification \"{text}\" with title \"Plugpanel\"");
         let _ = Command::new("osascript").args(["-e", &script]).spawn();
     } else if which_any("notify-send").is_some() {
-        let _ = Command::new("notify-send").args(["Harness Bridge", message]).spawn();
+        let _ = Command::new("notify-send").args(["Plugpanel", message]).spawn();
     }
 }
 
@@ -215,7 +215,7 @@ fn switch(app: &AppHandle, last: Arc<Mutex<Option<Snapshot>>>, tool: String, pro
         let result = Catalog::load(None).and_then(|catalog| {
             let tool = tools::get(&catalog, &tool)?;
             if which_harness(&tool).is_none() {
-                return Err(hbridge::Error(format!("{} is not installed", tool.label())));
+                return Err(plugpanel::Error(format!("{} is not installed", tool.label())));
             }
             tool.set(&provider)
         });
@@ -237,7 +237,7 @@ fn open_window(app: &AppHandle, url: &str) {
     }
     let Ok(url) = Url::parse(url) else { return };
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(url))
-        .title("Harness Bridge")
+        .title("Plugpanel")
         .inner_size(1120.0, 820.0)
         .min_inner_size(720.0, 520.0)
         .build();
@@ -258,7 +258,7 @@ fn store_package(path: &Path) -> Option<PathBuf> {
 /// it started (the running copy keeps the old code until restarted).
 fn newer_build() -> Option<PathBuf> {
     let running = store_package(&std::env::current_exe().ok()?)?;
-    let installed = store_package(Path::new(&which_any("hbridge-desktop")?))?;
+    let installed = store_package(Path::new(&which_any("plugpanel-desktop")?))?;
     (installed != running).then_some(installed)
 }
 
@@ -271,7 +271,7 @@ fn restart_into(package: &Path) {
             let _ = Command::new("open").arg("-n").arg(bundle).spawn();
         }
         _ => {
-            let _ = Command::new(package.join("bin").join("hbridge-desktop")).spawn();
+            let _ = Command::new(package.join("bin").join("plugpanel-desktop")).spawn();
         }
     }
 }
@@ -304,20 +304,20 @@ fn print_menu() {
 fn main() {
     if std::env::args().any(|a| a == "--print-menu") {
         // Exit quietly when piped into `head`, instead of panicking.
-        hbridge::sys::default_sigpipe();
+        plugpanel::sys::default_sigpipe();
         print_menu();
         return;
     }
     // The routing page's server, inside this process.
-    let (server, listener) = match hbridge::ui::bind(0, None) {
+    let (server, listener) = match plugpanel::ui::bind(0, None) {
         Ok(bound) => bound,
         Err(error) => {
-            eprintln!("hbridge-desktop: {error}");
+            eprintln!("plugpanel-desktop: {error}");
             std::process::exit(1);
         }
     };
     let url = server.url();
-    thread::spawn(move || hbridge::ui::run_server(server, listener));
+    thread::spawn(move || plugpanel::ui::run_server(server, listener));
 
     let last: Arc<Mutex<Option<Snapshot>>> = Arc::new(Mutex::new(None));
     let open_url = url.clone();
@@ -337,7 +337,7 @@ fn main() {
                 let menu_last = Arc::clone(&last);
                 TrayIconBuilder::with_id(TRAY_ID)
                     .icon_templated(icon)
-                    .tooltip("Harness Bridge")
+                    .tooltip("Plugpanel")
                     .menu(&menu)
                     .show_menu_on_left_click(true)
                     .on_menu_event(move |app, event| {
@@ -371,7 +371,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("failed to start Harness Bridge");
+        .expect("failed to start Plugpanel");
 
     app.run(move |app, event| match event {
         // Closing the routing window keeps the menu bar app running.

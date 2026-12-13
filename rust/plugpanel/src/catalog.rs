@@ -6,17 +6,16 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::files::{parse_toml_text, read_text, Object};
-use crate::util::{expand, path_str};
+use crate::util::{config_dir, env_first, expand, path_str};
 use crate::{bail, Result, DEFAULT_CATALOG};
 
 pub const SUBSCRIPTION_ALIASES: [&str; 2] = ["sub", "subscription"];
 
 pub fn user_catalog_path() -> PathBuf {
-    if let Some(explicit) = std::env::var("HBRIDGE_CATALOG").ok().filter(|v| !v.is_empty()) {
+    if let Some(explicit) = env_first(&["PLUGPANEL_CATALOG", "HBRIDGE_CATALOG"]) {
         return expand(explicit);
     }
-    let base = std::env::var("XDG_CONFIG_HOME").ok().filter(|v| !v.is_empty());
-    expand(base.unwrap_or_else(|| "~/.config".into())).join("hbridge").join("catalog.toml")
+    config_dir().join("catalog.toml")
 }
 
 /// Merge tables recursively; any non-table value in `overlay` replaces.

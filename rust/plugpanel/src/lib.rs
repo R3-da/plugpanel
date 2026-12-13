@@ -1,6 +1,6 @@
-//! harness-bridge: switch coding-agent harnesses between subscriptions and API providers.
+//! plugpanel: switch coding-agent harnesses between subscriptions and API providers.
 //!
-//! The library holds everything the `hbridge` CLI and the desktop app share:
+//! The library holds everything the `plugpanel` CLI and the desktop app share:
 //! the catalog, key lookup, the per-harness adapters, shims and the routing
 //! page's server.
 
@@ -23,5 +23,5 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The built-in catalog: providers, credentials and every harness.
 pub const DEFAULT_CATALOG: &str = include_str!("../assets/default_catalog.toml");
 
-/// The routing page `hbridge ui` and the desktop app serve.
+/// The routing page `plugpanel ui` and the desktop app serve.
 pub const UI_HTML: &str = include_str!("../assets/ui.html");

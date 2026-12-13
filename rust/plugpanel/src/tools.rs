@@ -79,28 +79,34 @@ pub fn configured(catalog: &Catalog) -> Vec<&'static str> {
     ADAPTERS.iter().map(|(n, _)| *n).filter(|n| catalog.tools().contains_key(*n)).collect()
 }
 
-/// How config files should invoke hbridge (for `hbridge key ...`).
+/// How config files should invoke plugpanel (for `plugpanel key ...`).
 pub fn self_command(catalog: &Catalog) -> Vec<String> {
-    match catalog.settings().get("self") {
-        Some(Value::String(s)) if !s.is_empty() => return shell_split(s),
-        Some(Value::Array(items)) if !items.is_empty() => {
-            return items.iter().map(value_text).collect();
+    let mut command = match catalog.settings().get("self") {
+        Some(Value::String(s)) if !s.is_empty() => shell_split(s),
+        Some(Value::Array(items)) if !items.is_empty() => items.iter().map(value_text).collect(),
+        _ => match which_any("plugpanel").filter(|found| !is_shim(Path::new(found))) {
+            Some(found) => {
+                let path = PathBuf::from(&found);
+                let absolute = if path.is_absolute() {
+                    path
+                } else {
+                    std::env::current_dir().unwrap_or_default().join(path)
+                };
+                vec![path_str(&absolute)]
+            }
+            None => {
+                vec![std::env::current_exe().map(|p| path_str(&p)).unwrap_or_else(|_| "plugpanel".into())]
+            }
+        },
+    };
+    // A catalog written before the rename says "hbridge". Map the bare
+    // command, so config files get the name that is on PATH now.
+    for word in command.iter_mut() {
+        if word == "hbridge" {
+            *word = "plugpanel".into();
         }
-        _ => {}
     }
-    if let Some(found) = which_any("hbridge") {
-        if !is_shim(Path::new(&found)) {
-            let path = PathBuf::from(&found);
-            let absolute = if path.is_absolute() {
-                path
-            } else {
-                std::env::current_dir().unwrap_or_default().join(path)
-            };
-            return vec![path_str(&absolute)];
-        }
-    }
-    let exe = std::env::current_exe().map(|p| path_str(&p)).unwrap_or_else(|_| "hbridge".into());
-    vec![exe]
+    command
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,9 +145,12 @@ const CLAUDE_BASE_KEYS: [&str; 10] = [
 // Codex: a provider's `models` list becomes a Codex model catalog file, which
 // `model_catalog_json` in config.toml points at. The ChatGPT desktop app's
 // model picker shows that catalog instead of OpenAI's own models, which
-// another provider cannot serve. Only files named like this are hbridge's.
+// another provider cannot serve. Only files named like this are plugpanel's.
 const CATALOG_KEY: &str = "model_catalog_json";
-const CATALOG_PREFIX: &str = "hbridge-models-";
+const CATALOG_PREFIX: &str = "plugpanel-models-";
+/// `model_catalog_json` files written before the rename are still ours, so a
+/// switch replaces or removes them instead of leaving them behind.
+const LEGACY_CATALOG_PREFIX: &str = "hbridge-models-";
 
 fn xdg(name: &str, fallback: &str) -> PathBuf {
     let value = std::env::var(name).ok().filter(|v| !v.is_empty());
@@ -253,7 +262,7 @@ impl<'a> Tool<'a> {
         }
     }
 
-    /// The files this harness reads or hbridge writes, for display.
+    /// The files this harness reads or plugpanel writes, for display.
     pub fn files(&self) -> Vec<(&'static str, PathBuf)> {
         let mut files = vec![("config", self.config_path())];
         match self.kind {
@@ -472,7 +481,7 @@ impl<'a> Tool<'a> {
         // Surfaces that launch their own Claude binary (the VS Code extension,
         // desktop apps) never see the shell wrapper's token; apiKeyHelper
         // hands them the same key. Only the command is stored, never the key.
-        let helper_is_ours = str_of(&settings, "apiKeyHelper").is_some_and(|h| h.contains("hbridge"));
+        let helper_is_ours = str_of(&settings, "apiKeyHelper").is_some_and(|h| h.contains("plugpanel"));
         if let Some(command) = self.credential_command(provider) {
             settings.insert("apiKeyHelper".into(), Value::String(shell_join(&command)));
         } else if helper_is_ours {
@@ -618,11 +627,13 @@ impl<'a> Tool<'a> {
         })
     }
 
-    fn is_hbridge_catalog(value: Option<&str>) -> bool {
+    fn is_plugpanel_catalog(value: Option<&str>) -> bool {
         value
             .filter(|v| !v.is_empty())
-            .and_then(|v| Path::new(v).file_name().map(|n| n.to_string_lossy().starts_with(CATALOG_PREFIX)))
-            .unwrap_or(false)
+            .and_then(|v| Path::new(v).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .is_some_and(|name| {
+                [CATALOG_PREFIX, LEGACY_CATALOG_PREFIX].iter().any(|prefix| name.starts_with(prefix))
+            })
     }
 
     fn codex_set(&self, provider: &str) -> Result<String> {
@@ -646,7 +657,7 @@ impl<'a> Tool<'a> {
         }
         if let Some(catalog) = catalog {
             values.push((CATALOG_KEY, catalog));
-        } else if Self::is_hbridge_catalog(get_top_level(&lines, CATALOG_KEY).as_deref()) {
+        } else if Self::is_plugpanel_catalog(get_top_level(&lines, CATALOG_KEY).as_deref()) {
             lines = remove_top_level(&lines, &[CATALOG_KEY]);
         }
         lines = set_top_level(&lines, &values);
@@ -694,7 +705,7 @@ impl<'a> Tool<'a> {
         // the stock list when config.toml points at another provider's list.
         let current = get_top_level(&lines, CATALOG_KEY);
         let has_models = truthy(spec.get("models"));
-        if has_models || Self::is_hbridge_catalog(current.as_deref()) {
+        if has_models || Self::is_plugpanel_catalog(current.as_deref()) {
             if let Some(bundled) = self.codex_bundled_catalog() {
                 let models =
                     if has_models { self.codex_catalog_entries(provider, &bundled)? } else { bundled };
@@ -1076,7 +1087,7 @@ impl<'a> Tool<'a> {
             // has the provider (it holds a key command, not the key).
             let registry = self.copilot_with_entry(&read_json(&self.providers_path(), false)?, provider)?;
             let path = xdg("XDG_CACHE_HOME", "~/.cache")
-                .join("hbridge")
+                .join("plugpanel")
                 .join(format!("copilot-providers-{provider}.json"));
             write_json(&path, &registry)?;
             env.insert("COPILOT_PROVIDERS_CONFIG".into(), path_str(&path));
@@ -1117,7 +1128,7 @@ pub fn python_json(value: &Value) -> String {
     }
 }
 
-/// Where a harness's binary is on PATH (hbridge's shims skipped), if installed.
+/// Where a harness's binary is on PATH (plugpanel's shims skipped), if installed.
 pub fn which_harness(tool: &Tool) -> Option<String> {
     which(&tool.binary_name(), &process_env())
 }

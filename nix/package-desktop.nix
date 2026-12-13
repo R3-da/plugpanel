@@ -14,12 +14,12 @@
   libayatana-appindicator,
 }:
 
-# Harness Bridge desktop app (rust/desktop): a menu bar switch plus the
-# routing page in a native window. macOS: "Harness Bridge.app" under
+# Plugpanel desktop app (rust/desktop): a menu bar switch plus the
+# routing page in a native window. macOS: "Plugpanel.app" under
 # $out/Applications; Linux: the binary with its desktop entry and icons.
-# Either way $out/bin/hbridge-desktop starts it.
+# Either way $out/bin/plugpanel-desktop starts it.
 rustPlatform.buildRustPackage {
-  pname = "harness-bridge-desktop";
+  pname = "plugpanel-desktop";
   version = "0.3.0";
 
   src = lib.fileset.toSource {
@@ -55,11 +55,11 @@ rustPlatform.buildRustPackage {
 
   postInstall = lib.optionalString stdenv.hostPlatform.isDarwin ''
     mkdir -p "$out/bin"
-    ln -s "$out/Applications/Harness Bridge.app/Contents/MacOS/hbridge-desktop" "$out/bin/hbridge-desktop"
+    ln -s "$out/Applications/Plugpanel.app/Contents/MacOS/plugpanel-desktop" "$out/bin/plugpanel-desktop"
   '';
 
   # The tray icon dlopen()s libayatana-appindicator at run time. Hand its
-  # path to the real binary through the GApps wrapper: $out/bin/hbridge-desktop
+  # path to the real binary through the GApps wrapper: $out/bin/plugpanel-desktop
   # is only the wrapper, so an rpath patched onto it never reaches the app
   # (it panicked with "Failed to load ayatana-appindicator3" and no tray).
   preFixup = lib.optionalString stdenv.hostPlatform.isLinux ''
@@ -67,9 +67,9 @@ rustPlatform.buildRustPackage {
   '';
 
   meta = {
-    description = "Menu bar switch for coding-agent providers, plus hbridge's routing page";
+    description = "Menu bar switch for coding-agent providers, plus plugpanel's routing page";
     license = lib.licenses.mit;
-    mainProgram = "hbridge-desktop";
+    mainProgram = "plugpanel-desktop";
     platforms = lib.platforms.darwin ++ lib.platforms.linux;
   };
 }

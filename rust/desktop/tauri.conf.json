@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Harness Bridge",
-  "mainBinaryName": "hbridge-desktop",
+  "productName": "Plugpanel",
+  "mainBinaryName": "plugpanel-desktop",
   "version": "0.3.0",
-  "identifier": "io.github.r3-da.harness-bridge",
+  "identifier": "io.github.r3-da.plugpanel",
   "build": {
     "frontendDist": "web"
   },
@@ -18,7 +18,7 @@
     "targets": ["app", "deb"],
     "category": "DeveloperTool",
     "shortDescription": "Switch coding-agent harnesses between providers",
-    "longDescription": "A menu bar switch for Claude Code, Codex, OpenCode, Kilo, Pi, Hermes and GitHub Copilot CLI, plus hbridge's drag-to-link routing page.",
+    "longDescription": "A menu bar switch for Claude Code, Codex, OpenCode, Kilo, Pi, Hermes and GitHub Copilot CLI, plus plugpanel's drag-to-link routing page.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

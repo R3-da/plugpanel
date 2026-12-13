@@ -54,9 +54,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      # Unit tests and the black-box behaviour tests (rust/hbridge/tests).
+      # Unit tests and the black-box behaviour tests (rust/plugpanel/tests).
       - name: cargo test
-        run: nix develop -c cargo test --manifest-path rust/Cargo.toml -p hbridge
+        run: nix develop -c cargo test --manifest-path rust/Cargo.toml -p plugpanel
 
   # Windows support is experimental and Nix doesn't run there, so this job
   # uses the runner's Rust. The black-box tests drive shell-script fakes and
@@ -76,17 +76,17 @@ jobs:
       - name: clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test --manifest-path rust/Cargo.toml -p hbridge
+        run: cargo test --manifest-path rust/Cargo.toml -p plugpanel
       - name: smoke test
         shell: bash
         run: |
           set -euxo pipefail
-          cargo build --manifest-path rust/Cargo.toml -p hbridge
-          hb=rust/target/debug/hbridge.exe
-          $hb --version
-          $hb status
-          $hb doctor || true
-          $hb install-shims --dir "$RUNNER_TEMP/shims"
+          cargo build --manifest-path rust/Cargo.toml -p plugpanel
+          pp=rust/target/debug/plugpanel.exe
+          $pp --version
+          $pp status
+          $pp doctor || true
+          $pp install-shims --dir "$RUNNER_TEMP/shims"
           ls "$RUNNER_TEMP/shims"
           cat "$RUNNER_TEMP/shims/cxuse.cmd"
 

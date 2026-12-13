@@ -1,4 +1,4 @@
-//! `hbridge ui`: the routing page's server, driven over HTTP.
+//! `plugpanel ui`: the routing page's server, driven over HTTP.
 
 // The fake harnesses are shell scripts, so these run on macOS and Linux only.
 #![cfg(unix)]
@@ -52,7 +52,7 @@ fn state_describes_harnesses_and_providers() {
     assert_eq!(state["sandbox"], home.root.to_string_lossy().as_ref());
     assert_eq!(state["version"], VERSION);
     assert_eq!(state["catalog"], json!(["built-in", shown(home.catalog())]));
-    assert!(state["keystore"].as_str().unwrap().starts_with("hbridge ("));
+    assert!(state["keystore"].as_str().unwrap().starts_with("plugpanel ("));
     assert_eq!(state["outdated_by"], Value::Null);
 }
 
@@ -87,7 +87,7 @@ fn page_requires_token() {
     assert_eq!(page.headers["cache-control"], "no-store");
     let body = page.text();
     assert!(body.contains(&server.token));
-    assert!(!body.contains("__HBRIDGE_TOKEN__"));
+    assert!(!body.contains("__PLUGPANEL_TOKEN__"));
     assert!(body.contains("<title>"));
 }
 
@@ -144,7 +144,7 @@ fn key_endpoints_never_echo_the_key() {
     assert_eq!(r.status, 200, "{}", r.text());
     assert!(!r.text().contains(secret));
     let data = r.json();
-    assert!(data["message"].as_str().unwrap().starts_with("saved in hbridge ("));
+    assert!(data["message"].as_str().unwrap().starts_with("saved in plugpanel ("));
     let openrouter = provider(&data["state"], "openrouter");
     assert_eq!(openrouter["has_key"], true);
     assert_eq!(openrouter["key_saved"], true);
@@ -162,8 +162,8 @@ fn key_endpoints_never_echo_the_key() {
     assert_eq!(data["message"], "removed");
     assert_eq!(provider(&data["state"], "openrouter")["has_key"], false);
     let again = server.request(Req::post("/api/key/remove", json!({"credential": "openrouter"})));
-    assert_eq!(again.json()["message"], "nothing saved in hbridge");
-    // No file hbridge wrote, other than its key store, holds the key.
+    assert_eq!(again.json()["message"], "nothing saved in plugpanel");
+    // No file plugpanel wrote, other than its key store, holds the key.
     let mut stack = vec![home.root.clone()];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap().flatten() {

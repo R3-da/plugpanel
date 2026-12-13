@@ -1,5 +1,5 @@
 [package]
-name = "hbridge"
+name = "plugpanel"
 description = "Switch coding-agent harnesses between subscriptions, OpenCode Go and OpenRouter from one catalog"
 version.workspace = true
 edition.workspace = true
@@ -16,7 +16,7 @@ categories = ["command-line-utilities", "development-tools"]
 path = "src/lib.rs"
 
 [[bin]]
-name = "hbridge"
+name = "plugpanel"
 path = "src/main.rs"
 
 [dependencies]

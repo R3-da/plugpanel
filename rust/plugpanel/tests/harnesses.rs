@@ -29,7 +29,7 @@ fn claude_switch_round_trip() {
     assert_eq!(settings["env"]["KEEP"], "1");
     assert!(settings["env"].get("ANTHROPIC_API_KEY").is_none());
     assert_eq!(settings["env"]["ANTHROPIC_BASE_URL"], "https://opencode.ai/inference/go/anthropic");
-    assert_eq!(settings["apiKeyHelper"], "hbridge key opencode-go");
+    assert_eq!(settings["apiKeyHelper"], "plugpanel key opencode-go");
     assert_eq!(home.status("claude").provider.as_deref(), Some("go"));
     let text = home.read(".claude/settings.json");
     assert!(text.ends_with('\n') && text.contains("\n  \"model\": \"opus\""));
@@ -149,7 +149,7 @@ fn codex_switch_preserves_file_and_adds_missing_provider() {
     assert_eq!(go["name"].as_str(), Some("OpenCode Go"));
     assert_eq!(go["base_url"].as_str(), Some("https://opencode.ai/zen/go/v1"));
     assert_eq!(go["wire_api"].as_str(), Some("responses"));
-    assert_eq!(go["auth"]["command"].as_str(), Some("hbridge"));
+    assert_eq!(go["auth"]["command"].as_str(), Some("plugpanel"));
     assert_eq!(go["auth"]["args"].as_array().unwrap().len(), 2);
     assert_eq!(home.status("codex").provider.as_deref(), Some("go"));
 
@@ -202,7 +202,7 @@ fn codex_one_shot_flags_precede_subcommand() {
     assert!(argv.contains(&"model_provider=opencode_go"));
     let inline = argv.iter().find(|a| a.starts_with("model_providers.opencode_go=")).unwrap();
     contains(inline, "base_url = \"https://opencode.ai/zen/go/v1\"");
-    contains(inline, "auth = { command = \"hbridge\", args = [\"key\", \"opencode-go\"] }");
+    contains(inline, "auth = { command = \"plugpanel\", args = [\"key\", \"opencode-go\"] }");
     assert!(launch.unset.contains(&"OPENAI_API_KEY".to_string()));
     assert!(!home.exists(".codex/config.toml"));
 }
@@ -255,8 +255,8 @@ fn codex_provider_models_become_the_picker_catalog() {
     codex_debug(&home);
     home.write(".codex/config.toml", CODEX_CONFIG);
     home.ok(&["use", "codex", "go"]);
-    assert_eq!(codex(&home)["model_catalog_json"].as_str(), Some("~/.codex/hbridge-models-go.json"));
-    let models = home.read_json(".codex/hbridge-models-go.json")["models"].as_array().unwrap().clone();
+    assert_eq!(codex(&home)["model_catalog_json"].as_str(), Some("~/.codex/plugpanel-models-go.json"));
+    let models = home.read_json(".codex/plugpanel-models-go.json")["models"].as_array().unwrap().clone();
     assert_eq!(models[0]["slug"], "deepseek-v4.1-flash"); // `model` first
     assert_eq!(models[0]["display_name"], "DeepSeek V4.1 Flash");
     assert_eq!(models[1]["slug"], "deepseek-v4-pro");
@@ -274,7 +274,10 @@ fn codex_provider_models_become_the_picker_catalog() {
     assert!(models[0].get("additional_speed_tiers").is_none()); // only reset when present
 
     home.ok(&["use", "codex", "openrouter"]);
-    assert_eq!(codex(&home)["model_catalog_json"].as_str(), Some("~/.codex/hbridge-models-openrouter.json"));
+    assert_eq!(
+        codex(&home)["model_catalog_json"].as_str(),
+        Some("~/.codex/plugpanel-models-openrouter.json")
+    );
     assert_eq!(home.read(".codex/config.toml").matches("model_catalog_json").count(), 1);
 
     home.ok(&["use", "codex", "sub"]);
@@ -292,6 +295,19 @@ fn codex_keeps_a_users_own_model_catalog() {
 }
 
 #[test]
+fn codex_replaces_a_catalog_from_the_old_name() {
+    let home = Home::new();
+    codex_debug(&home);
+    home.write(
+        ".codex/config.toml",
+        &format!("model_catalog_json = \"~/.codex/hbridge-models-go.json\"\n{CODEX_CONFIG}"),
+    );
+    // A provider without a models list drops the line the old name wrote.
+    home.ok(&["use", "codex", "sub"]);
+    assert!(codex(&home).get("model_catalog_json").is_none());
+}
+
+#[test]
 fn codex_switch_survives_a_codex_without_catalog_dump() {
     let home = Home::new();
     contains(&home.ok(&["use", "codex", "go"]), "model list not written");
@@ -306,7 +322,7 @@ fn codex_one_shot_passes_its_catalog() {
     home.go_key();
     codex_debug(&home);
     let launch = home.launch(&["codex", "go", "exec", "hi"]);
-    assert!(args_after_bin(&launch).contains(&"model_catalog_json=\"~/.codex/hbridge-models-go.json\""));
+    assert!(args_after_bin(&launch).contains(&"model_catalog_json=\"~/.codex/plugpanel-models-go.json\""));
     assert!(!home.exists(".codex/config.toml"));
 }
 
@@ -316,8 +332,8 @@ fn codex_one_shot_subscription_restores_stock_catalog() {
     codex_debug(&home);
     home.ok(&["use", "codex", "go"]);
     let launch = home.launch(&["codex", "openai", "exec", "hi"]);
-    assert!(args_after_bin(&launch).contains(&"model_catalog_json=\"~/.codex/hbridge-models-openai.json\""));
-    assert_eq!(home.read_json(".codex/hbridge-models-openai.json"), codex_bundled());
+    assert!(args_after_bin(&launch).contains(&"model_catalog_json=\"~/.codex/plugpanel-models-openai.json\""));
+    assert_eq!(home.read_json(".codex/plugpanel-models-openai.json"), codex_bundled());
 }
 
 // --- OpenCode --------------------------------------------------------------
@@ -443,7 +459,7 @@ fn opencode_configured_path_and_comments() {
     home.write(
         "catalog.toml",
         &format!(
-            "[settings]\nself = \"hbridge\"\n[tools.opencode]\nconfig = \"{}/oc/opencode.json\"\n",
+            "[settings]\nself = \"plugpanel\"\n[tools.opencode]\nconfig = \"{}/oc/opencode.json\"\n",
             home.root.display()
         ),
     );
@@ -607,7 +623,7 @@ fn copilot_switch_round_trip() {
     assert_eq!(
         registry["providers"],
         json!([{"name": "opencode-go", "type": "openai", "baseUrl": "https://opencode.ai/zen/go/v1",
-                "wireApi": "completions", "apiKeyCommand": "hbridge key opencode-go"}])
+                "wireApi": "completions", "apiKeyCommand": "plugpanel key opencode-go"}])
     );
     assert_eq!(registry["models"], json!([{"id": "deepseek-v4.1-flash", "provider": "opencode-go"}]));
     let status = home.status("copilot");
@@ -645,7 +661,7 @@ fn copilot_one_shot_leaves_config_alone() {
     let registry: Value =
         serde_json::from_str(&std::fs::read_to_string(&launch.env["COPILOT_PROVIDERS_CONFIG"]).unwrap())
             .unwrap();
-    assert_eq!(registry["providers"][0]["apiKeyCommand"], "hbridge key openrouter");
+    assert_eq!(registry["providers"][0]["apiKeyCommand"], "plugpanel key openrouter");
 
     let sub = home.launch(&["copilot", "github"]);
     assert_eq!(args_after_bin(&sub), ["--model", "auto"]);
@@ -666,12 +682,12 @@ fn copilot_key_command_is_portable_across_homes() {
     let home = Home::new();
     home.write(
         "catalog.toml",
-        &format!("[settings]\nself = \"{}/.nix-profile/bin/hbridge\"\n", home.root.display()),
+        &format!("[settings]\nself = \"{}/.nix-profile/bin/plugpanel\"\n", home.root.display()),
     );
     home.ok(&["use", "copilot", "go"]);
     assert_eq!(
         home.read_json(".copilot/providers.json")["providers"][0]["apiKeyCommand"],
-        "$HOME/.nix-profile/bin/hbridge key opencode-go"
+        "$HOME/.nix-profile/bin/plugpanel key opencode-go"
     );
 }
 

@@ -46,6 +46,60 @@ fn catalog_flag_overrides_the_default_path() {
     assert_eq!(data["tools"]["codex"]["providers"]["go"]["model"], "from-flag");
 }
 
+// --- renaming from harness-bridge ------------------------------------------
+
+#[test]
+fn legacy_config_dir_moves_on_first_run() {
+    // A home set up by the previous name: catalog and a saved key live under
+    // .config/hbridge. The first plugpanel run moves both, so nothing is lost.
+    let home = Home::new();
+    home.write(".config/hbridge/catalog.toml", "[tools.codex.providers.go]\nmodel = \"from-the-old-name\"\n");
+    home.write(".config/hbridge/keys/openrouter", "legacy-key-1234\n");
+    // The sandbox pins PLUGPANEL_CATALOG; removing it exercises the default path.
+    let out = home.command(&["catalog"], &[]).env_remove("PLUGPANEL_CATALOG").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["tools"]["codex"]["providers"]["go"]["model"], "from-the-old-name");
+    assert!(home.exists(".config/plugpanel/catalog.toml"));
+    assert!(!home.exists(".config/hbridge"));
+    assert_eq!(home.ok(&["key", "get", "openrouter"]), "legacy-key-1234\n");
+}
+
+#[test]
+fn legacy_catalog_env_var_is_still_read() {
+    let home = Home::new();
+    let old = home.write("old.toml", "[tools.codex.providers.go]\nmodel = \"from-hbridge-env\"\n");
+    let out = home
+        .command(&["catalog"], &[("HBRIDGE_CATALOG", &old.to_string_lossy())])
+        .env_remove("PLUGPANEL_CATALOG")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["tools"]["codex"]["providers"]["go"]["model"], "from-hbridge-env");
+}
+
+#[test]
+fn shims_from_the_old_name_are_replaced_and_removed() {
+    let home = Home::new();
+    home.write("shim-bin/ccuse", "#!/bin/sh\n# hbridge-shim\nexec hbridge use claude \"$@\"\n");
+    let t = home.path("shim-bin").to_string_lossy().into_owned();
+    home.ok(&["install-shims", "--dir", &t]);
+    contains(&home.read("shim-bin/ccuse"), "# plugpanel-shim");
+    assert!(!home.read("shim-bin/ccuse").contains("hbridge"));
+    home.ok(&["uninstall-shims", "--dir", &t]);
+    assert!(!home.exists("shim-bin/ccuse"));
+}
+
+#[test]
+fn catalog_self_from_the_old_name_is_mapped() {
+    let home = Home::new();
+    home.write("catalog.toml", "[settings]\nself = \"hbridge\"\n");
+    home.ok(&["use", "claude", "go"]);
+    let settings = home.read_json(".claude/settings.json");
+    assert_eq!(settings["apiKeyHelper"], "plugpanel key opencode-go");
+}
+
 #[test]
 fn aliases_and_subscription() {
     let home = Home::new();
@@ -200,7 +254,7 @@ fn missing_key_lists_sources() {
     let home = Home::new();
     let err = home.fails(&["key", "openrouter"]);
     contains(&err, "no key found for credential 'openrouter'");
-    contains(&err, "tried: hbridge (");
+    contains(&err, "tried: plugpanel (");
     contains(&err, "; env OPENROUTER_API_KEY");
 }
 
@@ -214,14 +268,14 @@ fn unknown_credential() {
 fn key_set_list_remove() {
     let home = Home::new();
     let out = home.ok_with(&["key", "set", "openrouter"], &[], Some("or-saved-secret-1\n"));
-    contains(&out, "saved openrouter key in hbridge");
+    contains(&out, "saved openrouter key in plugpanel");
     assert!(!out.contains("or-saved-secret-1"));
-    let saved = home.path(".config/hbridge/keys/openrouter");
+    let saved = home.path(".config/plugpanel/keys/openrouter");
     assert_eq!(std::fs::metadata(&saved).unwrap().permissions().mode() & 0o777, 0o600);
     let env = [("OPENROUTER_API_KEY", "env-key-1234")];
     assert_eq!(home.ok_with(&["key", "get", "openrouter"], &env, None), "or-saved-secret-1\n");
     let listing = home.ok(&["key", "list"]);
-    contains(&listing, "from hbridge");
+    contains(&listing, "from plugpanel");
     assert!(!listing.contains("or-saved-secret-1"));
     contains(&home.ok(&["key", "remove", "openrouter"]), "removed openrouter key");
     assert_eq!(home.ok_with(&["key", "openrouter"], &env, None), "env-key-1234\n");
@@ -236,7 +290,7 @@ fn malformed_keys_are_rejected_without_echo() {
         contains(&err, "doesn't look like an API key");
         assert!(!err.contains(bad), "echoed {bad:?}");
     }
-    assert!(!home.exists(".config/hbridge/keys/openrouter"));
+    assert!(!home.exists(".config/plugpanel/keys/openrouter"));
 }
 
 // --- run -------------------------------------------------------------------
@@ -264,7 +318,7 @@ fn run_execs_the_harness() {
 #[test]
 fn binary_lookup_skips_shims() {
     let home = Home::new();
-    exe(&home.path("shims/codex"), "#!/bin/sh\n# hbridge-shim\nexec hbridge run codex\n");
+    exe(&home.path("shims/codex"), "#!/bin/sh\n# plugpanel-shim\nexec plugpanel run codex\n");
     let path = format!("{}:{}", home.path("shims").display(), home.env["PATH"]);
     let launch = home.launch_with(&["codex"], &[("PATH", &path)]);
     assert_eq!(launch.argv[0], home.bin().join("codex").to_string_lossy());
@@ -330,7 +384,7 @@ fn doctor_passes_when_keys_resolve() {
 #[test]
 fn version() {
     let home = Home::new();
-    assert_eq!(home.ok(&["--version"]).trim(), format!("hbridge {VERSION}"));
+    assert_eq!(home.ok(&["--version"]).trim(), format!("plugpanel {VERSION}"));
 }
 
 // --- shims -----------------------------------------------------------------
@@ -370,10 +424,13 @@ fn install_and_uninstall_shims() {
     }
     assert_eq!(
         home.read("shim-bin/codex-go"),
-        "#!/bin/sh\n# hbridge-shim\nexec hbridge run codex go -- \"$@\"\n"
+        "#!/bin/sh\n# plugpanel-shim\nexec plugpanel run codex go -- \"$@\"\n"
     );
-    assert_eq!(home.read("shim-bin/ccuse"), "#!/bin/sh\n# hbridge-shim\nexec hbridge use claude \"$@\"\n");
-    assert!(home.read("shim-bin/codex").ends_with("exec hbridge run codex default -- \"$@\"\n"));
+    assert_eq!(
+        home.read("shim-bin/ccuse"),
+        "#!/bin/sh\n# plugpanel-shim\nexec plugpanel use claude \"$@\"\n"
+    );
+    assert!(home.read("shim-bin/codex").ends_with("exec plugpanel run codex default -- \"$@\"\n"));
     assert_eq!(std::fs::metadata(target.join("ccuse")).unwrap().permissions().mode() & 0o111, 0o111);
     contains(&out, &format!("note: {t} is not on PATH"));
 
@@ -391,28 +448,28 @@ fn install_refuses_to_clobber_foreign_files() {
     let home = Home::new();
     home.write("shim-bin/ccuse", "someone else's script");
     let t = home.path("shim-bin").to_string_lossy().into_owned();
-    contains(&home.fails(&["install-shims", "--dir", &t]), "not written by hbridge");
+    contains(&home.fails(&["install-shims", "--dir", &t]), "not written by plugpanel");
     home.ok(&["install-shims", "--dir", &t, "--force"]);
-    contains(&home.read("shim-bin/ccuse"), "hbridge-shim");
+    contains(&home.read("shim-bin/ccuse"), "plugpanel-shim");
 }
 
 #[test]
 fn install_shims_with_explicit_command() {
     let home = Home::new();
     let t = home.path("shim-bin").to_string_lossy().into_owned();
-    home.ok(&["install-shims", "--dir", &t, "--command", "/opt/hbridge/bin/hbridge", "codex"]);
+    home.ok(&["install-shims", "--dir", &t, "--command", "/opt/plugpanel/bin/plugpanel", "codex"]);
     let mut names: Vec<String> = std::fs::read_dir(home.path("shim-bin"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
     assert_eq!(names, ["codex-go", "codex-openai", "codex-openrouter", "codex-or", "cxuse"]);
-    contains(&home.read("shim-bin/codex-go"), "exec /opt/hbridge/bin/hbridge run codex go");
+    contains(&home.read("shim-bin/codex-go"), "exec /opt/plugpanel/bin/plugpanel run codex go");
 }
 
 #[test]
 fn shims_end_to_end() {
-    // A generated shim runs through a real shell and a real hbridge.
+    // A generated shim runs through a real shell and a real plugpanel.
     let home = Home::new();
     home.write("catalog.toml", &format!("[settings]\nself = \"{BIN}\"\n"));
     let t = home.path("shim-bin").to_string_lossy().into_owned();
@@ -428,11 +485,11 @@ fn shims_end_to_end() {
 
 #[test]
 fn self_command_defaults_to_this_binary() {
-    // With no settings.self, configs name the running hbridge by path.
+    // With no settings.self, configs name the running plugpanel by path.
     let home = Home::new();
     home.write("catalog.toml", "");
     home.ok(&["use", "claude", "go"]);
     let helper = home.read_json(".claude/settings.json")["apiKeyHelper"].as_str().unwrap().to_string();
     assert!(helper.ends_with(" key opencode-go"), "{helper}");
-    contains(&helper, "hbridge");
+    contains(&helper, "plugpanel");
 }

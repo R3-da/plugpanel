@@ -1,9 +1,9 @@
 //! Shared harness for the black-box behaviour tests.
 //!
-//! Every test drives the real `hbridge` binary Cargo just built, in an
+//! Every test drives the real `plugpanel` binary Cargo just built, in an
 //! isolated home with fake harness binaries on PATH and a clean environment:
 //! nothing reads the real machine's configs or Keychain. Tests only look at
-//! what a user could see: output, exit status, the files hbridge writes and
+//! what a user could see: output, exit status, the files plugpanel writes and
 //! the routing page's HTTP API.
 
 #![allow(dead_code)]
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-pub const BIN: &str = env!("CARGO_BIN_EXE_hbridge");
+pub const BIN: &str = env!("CARGO_BIN_EXE_plugpanel");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Fake Hermes: `config set <key> <value>` / `config get <key>`, one file per
@@ -41,11 +41,11 @@ pub fn exe(path: &Path, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A path as hbridge displays it: under the account's real home as ~/...
+/// A path as plugpanel displays it: under the account's real home as ~/...
 /// (in a sandboxed build the account home can contain the temporary
 /// directory, so expectations follow the same rule).
 pub fn shown(path: impl AsRef<Path>) -> String {
-    hbridge::ui::display(&path.as_ref().to_string_lossy())
+    plugpanel::ui::display(&path.as_ref().to_string_lossy())
 }
 
 pub struct Status {
@@ -71,7 +71,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 impl Home {
     pub fn new() -> Home {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let base = std::env::temp_dir().join(format!("hbridge-test-{}-{n}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("plugpanel-test-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let root = fs::canonicalize(&base).unwrap();
@@ -102,18 +102,18 @@ impl Home {
             }
         }
         // Basic tools (sh, cat, sleep) for the fake harnesses; a sandboxed
-        // build without /usr/bin passes its own in HBRIDGE_TEST_PATH.
-        let extra = std::env::var("HBRIDGE_TEST_PATH").unwrap_or_default();
+        // build without /usr/bin passes its own in PLUGPANEL_TEST_PATH.
+        let extra = std::env::var("PLUGPANEL_TEST_PATH").unwrap_or_default();
         let path: Vec<String> =
             [home.bin().to_string_lossy().into_owned(), extra, "/usr/bin".into(), "/bin".into()]
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect();
         env.insert("PATH".into(), path.join(":"));
-        env.insert("HBRIDGE_CATALOG".into(), home.catalog().to_string_lossy().into_owned());
-        env.insert("HBRIDGE_KEYSTORE".into(), "file".into()); // never the real Keychain
+        env.insert("PLUGPANEL_CATALOG".into(), home.catalog().to_string_lossy().into_owned());
+        env.insert("PLUGPANEL_KEYSTORE".into(), "file".into()); // never the real Keychain
         home.env = env;
-        home.write("catalog.toml", "[settings]\nself = \"hbridge\"\n");
+        home.write("catalog.toml", "[settings]\nself = \"plugpanel\"\n");
         home
     }
 
@@ -165,7 +165,7 @@ impl Home {
         "go-secret"
     }
 
-    // -- running hbridge ---------------------------------------------------
+    // -- running plugpanel ---------------------------------------------------
 
     pub fn command(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Command {
         let mut command = Command::new(BIN);
@@ -180,7 +180,7 @@ impl Home {
         let mut command = self.command(args, env);
         command.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn().expect("spawn hbridge");
+        let mut child = command.spawn().expect("spawn plugpanel");
         if let Some(text) = input {
             child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
         }
@@ -191,7 +191,7 @@ impl Home {
         self.run_with(args, &[], None)
     }
 
-    /// Run hbridge, require success, return stdout.
+    /// Run plugpanel, require success, return stdout.
     pub fn ok_with(&self, args: &[&str], env: &[(&str, &str)], input: Option<&str>) -> String {
         let out = self.run_with(args, env, input);
         assert!(
@@ -207,7 +207,7 @@ impl Home {
         self.ok_with(args, &[], None)
     }
 
-    /// Run hbridge, require exit status 1, return stderr.
+    /// Run plugpanel, require exit status 1, return stderr.
     pub fn fails_with(&self, args: &[&str], env: &[(&str, &str)], input: Option<&str>) -> String {
         let out = self.run_with(args, env, input);
         assert_eq!(
@@ -237,7 +237,7 @@ impl Home {
         Status { provider: (provider != "unrecognised").then_some(provider), detail }
     }
 
-    /// `hbridge run --print`: argv, the env it sets/changes, and what it unsets.
+    /// `plugpanel run --print`: argv, the env it sets/changes, and what it unsets.
     pub fn launch_with(&self, args: &[&str], env: &[(&str, &str)]) -> Launch {
         let mut full = vec!["run", "--print"];
         full.extend_from_slice(args);
@@ -363,7 +363,7 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("start hbridge ui");
+            .expect("start plugpanel ui");
         let mut stdout = child.stdout.take().unwrap();
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
@@ -372,7 +372,7 @@ impl Server {
         }
         let line = String::from_utf8(line).unwrap();
         let rest = line
-            .strip_prefix("hbridge ui: http://127.0.0.1:")
+            .strip_prefix("plugpanel ui: http://127.0.0.1:")
             .unwrap_or_else(|| panic!("unexpected: {line}"));
         let (port, token) = rest.split_once("/?token=").unwrap();
         // Keep draining stdout so the server never blocks on a full pipe.
@@ -390,7 +390,7 @@ impl Server {
         let mut head =
             format!("{} {} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n", req.method, req.path);
         if req.token {
-            head += &format!("X-HBridge-Token: {}\r\n", self.token);
+            head += &format!("X-Plugpanel-Token: {}\r\n", self.token);
         }
         let body = req.body.unwrap_or_default();
         if !body.is_empty() {

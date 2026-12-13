@@ -1,4 +1,4 @@
-//! The `hbridge` command line.
+//! The `plugpanel` command line.
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ use crate::tools::{self, canonical_name, which_harness};
 use crate::util::{expand, process_env, shell_split};
 use crate::{bail, Error, Result, VERSION};
 
-const USAGE: &str = "usage: hbridge [-h] [--version] [--catalog CATALOG] \
+const USAGE: &str = "usage: plugpanel [-h] [--version] [--catalog CATALOG] \
 {status,use,run,key,login,providers,catalog,init,doctor,install-shims,ui,uninstall-shims} ...";
 
 const HELP: &str = "\
@@ -41,20 +41,20 @@ commands:
 options:
   -h, --help                   show this help message and exit
   --version                    show program's version number and exit
-  --catalog CATALOG            catalog file (default: $HBRIDGE_CATALOG or ~/.config/hbridge/catalog.toml)
+  --catalog CATALOG            catalog file (default: $PLUGPANEL_CATALOG or ~/.config/plugpanel/catalog.toml)
 
 examples:
-  hbridge status                    every harness and its provider
-  hbridge use codex go              Codex on OpenCode Go from now on
-  hbridge use claude sub            Claude Code back on the subscription
-  hbridge run kilo openrouter       one OpenRouter session, config untouched
-  hbridge run codex go -- exec \"fix the tests\"
-  hbridge install-shims             ccuse, cxuse, claude-go, codex-or, ...
-  hbridge ui                        drag harnesses onto providers in a browser
+  plugpanel status                    every harness and its provider
+  plugpanel use codex go              Codex on OpenCode Go from now on
+  plugpanel use claude sub            Claude Code back on the subscription
+  plugpanel run kilo openrouter       one OpenRouter session, config untouched
+  plugpanel run codex go -- exec \"fix the tests\"
+  plugpanel install-shims             ccuse, cxuse, claude-go, codex-or, ...
+  plugpanel ui                        drag harnesses onto providers in a browser
 ";
 
-pub const STARTER_CATALOG: &str = r#"# hbridge catalog: merged on top of the built-in defaults.
-# See every default with `hbridge catalog`. Only list what you change.
+pub const STARTER_CATALOG: &str = r#"# plugpanel catalog: merged on top of the built-in defaults.
+# See every default with `plugpanel catalog`. Only list what you change.
 
 # Example: read the OpenCode Go key from 1Password instead.
 # [credentials.opencode-go]
@@ -66,12 +66,12 @@ pub const STARTER_CATALOG: &str = r#"# hbridge catalog: merged on top of the bui
 
 # Example: keep the models in a dotfiles repository and merge them in.
 # Included files are merged before this file's own keys.
-# include = ["~/dotfiles/hbridge.toml"]
+# include = ["~/dotfiles/plugpanel.toml"]
 
-# Example: if your configs are synced across machines, store "hbridge"
+# Example: if your configs are synced across machines, store "plugpanel"
 # instead of an absolute path in Codex auth commands and apiKeyHelper.
 # [settings]
-# self = "hbridge"
+# self = "plugpanel"
 "#;
 
 /// A usage error: argparse-style message, exit status 2.
@@ -86,11 +86,11 @@ pub fn main(args: Vec<String>) -> i32 {
     match dispatch(args) {
         Ok(Outcome::Code(code)) => code,
         Ok(Outcome::Usage(Usage(message))) => {
-            eprintln!("{USAGE}\nhbridge: error: {message}");
+            eprintln!("{USAGE}\nplugpanel: error: {message}");
             2
         }
         Err(error) => {
-            eprintln!("hbridge: {error}");
+            eprintln!("plugpanel: {error}");
             1
         }
     }
@@ -119,7 +119,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
                 return Ok(Outcome::Code(0));
             }
             "--version" => {
-                println!("hbridge {VERSION}");
+                println!("plugpanel {VERSION}");
                 return Ok(Outcome::Code(0));
             }
             "--catalog" => match rest.next() {
@@ -197,7 +197,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
             let (_, values) = split_flags(&rest, &[], &["--dir"])?;
             let directory = expand(values.get("--dir").cloned().unwrap_or_else(|| "~/.local/bin".into()));
             let removed = shims::uninstall(&directory);
-            println!("removed {} hbridge commands from {}", removed.len(), directory.display());
+            println!("removed {} plugpanel commands from {}", removed.len(), directory.display());
             0
         }
         "ui" => {
@@ -382,7 +382,7 @@ fn cmd_key(global: &Global, words: &[String]) -> Result<i32> {
         }
         return Ok(0);
     }
-    let [name] = words.as_slice() else { bail!("usage: hbridge key {action} <credential>") };
+    let [name] = words.as_slice() else { bail!("usage: plugpanel key {action} <credential>") };
     if !catalog.credentials().contains_key(name) {
         let known: Vec<&str> = catalog.credentials().keys().map(String::as_str).collect();
         bail!("unknown credential '{name}' (known: {})", known.join(", "));
@@ -507,7 +507,7 @@ fn cmd_doctor(global: &Global) -> Result<i32> {
         println!("  problem  included catalog not found: {path}");
         problems += 1;
     }
-    println!("hbridge command in configs: {}", tools::self_command(&catalog).join(" "));
+    println!("plugpanel command in configs: {}", tools::self_command(&catalog).join(" "));
     println!("credentials:");
     for name in catalog.credentials().keys() {
         let (key, tried) = credentials::resolve(&catalog, name, &env)?;

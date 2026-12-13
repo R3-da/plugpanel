@@ -30,7 +30,7 @@ env:
 
 jobs:
   cli:
-    name: hbridge (${{ matrix.name }})
+    name: plugpanel (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
@@ -57,11 +57,11 @@ jobs:
         run: |
           set -euo pipefail
           IFS=, read -ra targets <<< "${{ matrix.targets }}"
-          for t in "${targets[@]}"; do cargo build --release --locked -p hbridge --target "$t"; done
-          exe=hbridge; [ "$RUNNER_OS" = Windows ] && exe=hbridge.exe
+          for t in "${targets[@]}"; do cargo build --release --locked -p plugpanel --target "$t"; done
+          exe=plugpanel; [ "$RUNNER_OS" = Windows ] && exe=plugpanel.exe
           mkdir -p ../out/bin
           if [ "${#targets[@]}" -gt 1 ]; then
-            lipo -create -output ../out/bin/$exe $(printf 'target/%s/release/hbridge ' "${targets[@]}")
+            lipo -create -output ../out/bin/$exe $(printf 'target/%s/release/plugpanel ' "${targets[@]}")
           else
             cp "target/${targets[0]}/release/$exe" ../out/bin/$exe
           fi
@@ -70,7 +70,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          name="hbridge-$TAG-${{ matrix.name }}"
+          name="plugpanel-$TAG-${{ matrix.name }}"
           mkdir -p "dist/$name"
           cp out/bin/* LICENSE README.md CHANGELOG.md "dist/$name/"
           if [ "$RUNNER_OS" = Windows ]; then
@@ -174,7 +174,7 @@ jobs:
           version="${TAG#v}"
           {
             echo '> [!WARNING]'
-            echo '> **Alpha release.** harness-bridge works day to day, but commands, the catalog format and the files it writes can still change between releases. Please report problems in [issues](https://github.com/${{ github.repository }}/issues).'
+            echo '> **Alpha release.** plugpanel works day to day, but commands, the catalog format and the files it writes can still change between releases. Please report problems in [issues](https://github.com/${{ github.repository }}/issues).'
             echo
             awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} /^\[/ {f=0} f' CHANGELOG.md \
               | sed 's/^### /## /'

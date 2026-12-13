@@ -447,8 +447,8 @@ mod tests {
 
     #[test]
     fn toml_values_render_like_python() {
-        let table: Value = serde_json::json!({"command": "hbridge", "args": ["key", "go"]});
-        assert_eq!(toml_value(&table).unwrap(), "{ command = \"hbridge\", args = [\"key\", \"go\"] }");
+        let table: Value = serde_json::json!({"command": "plugpanel", "args": ["key", "go"]});
+        assert_eq!(toml_value(&table).unwrap(), "{ command = \"plugpanel\", args = [\"key\", \"go\"] }");
         assert_eq!(toml_key("a.b"), "\"a.b\"");
     }
 }

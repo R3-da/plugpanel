@@ -5,16 +5,36 @@ All notable changes to this project are documented here. The format follows
 uses [Semantic Versioning](https://semver.org/).
 
 All 0.x releases are **alpha**: commands, the catalog format and the files
-hbridge writes may change between minor versions.
+plugpanel writes may change between minor versions.
 
 ## [Unreleased]
 
 ### Changed
 
+- **Renamed: harness-bridge is now plugpanel.** The binary is `plugpanel`,
+  the crates are `plugpanel` and `plugpanel-desktop`, the Nix packages are
+  `packages.plugpanel` / `packages.plugpanel-desktop`, the home-manager
+  module is `programs.plugpanel`, and config lives in
+  `~/.config/plugpanel`. Existing setups keep working:
+  - `~/.config/hbridge` is moved to `~/.config/plugpanel` on first run, so
+    the catalog and saved keys carry over.
+  - `HBRIDGE_CATALOG`, `HBRIDGE_KEYSTORE` and `HBRIDGE_TEST_PATH` are still
+    read when the `PLUGPANEL_*` name is unset.
+  - Shims written by earlier versions are still recognised, so
+    `plugpanel install-shims` replaces them and `plugpanel uninstall-shims`
+    removes them.
+  - Codex model catalogs named `hbridge-models-*.json` are still recognised
+    and replaced.
+  - Run `plugpanel use <tool> <provider>` once per harness to rewrite a
+    stored `hbridge` command in Codex's auth table or Claude Code's
+    `apiKeyHelper`; `[settings] self = "hbridge"` is treated as `"plugpanel"`.
 - Dependency updates are taken by hand, one at a time: Dependabot is gone and
   CI runs `cargo audit` on `rust/Cargo.lock` instead. The release workflow
   bundles its downloads with `actions/upload-artifact@v7` and unpacks them
   with `actions/download-artifact@v8`, which fails on a digest mismatch.
+
+Releases before this one shipped as harness-bridge (`hbridge`); their entries
+below use that name.
 
 ## [0.3.0] - 2026-11-30
 
@@ -70,7 +90,7 @@ hbridge writes may change between minor versions.
   subscriptions, OpenCode Go and OpenRouter; shims (`ccuse`, `codex-go`, ...);
   the `hbridge ui` routing page; Nix package and home-manager module.
 
-[Unreleased]: https://github.com/R3-da/harness-bridge/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/R3-da/harness-bridge/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/R3-da/harness-bridge/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/R3-da/harness-bridge/releases/tag/v0.1.0
+[Unreleased]: https://github.com/R3-da/plugpanel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/R3-da/plugpanel/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/R3-da/plugpanel/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/R3-da/plugpanel/releases/tag/v0.1.0

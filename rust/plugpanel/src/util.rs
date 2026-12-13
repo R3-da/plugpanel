@@ -14,7 +14,11 @@ use crate::sys;
 pub type Env = HashMap<String, String>;
 
 /// Marker line every generated shim carries; PATH lookups skip such files.
-pub const SHIM_MARKER: &str = "# hbridge-shim";
+pub const SHIM_MARKER: &str = "# plugpanel-shim";
+
+/// Shims written before the rename; still recognised so `install-shims`
+/// replaces them and `uninstall-shims` removes them.
+pub const LEGACY_SHIM_MARKER: &str = "# hbridge-shim";
 
 pub fn process_env() -> Env {
     std::env::vars().collect()
@@ -22,6 +26,56 @@ pub fn process_env() -> Env {
 
 fn getenv(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// The first non-empty variable in `names`: the current name comes before
+/// the pre-rename one, which is still read so old shell setups keep working.
+pub fn env_first(names: &[&str]) -> Option<String> {
+    names.iter().find_map(|name| getenv(name))
+}
+
+/// `$XDG_CONFIG_HOME/plugpanel`, defaulting to `~/.config/plugpanel`.
+pub fn config_dir() -> PathBuf {
+    migrate_legacy_config_dir();
+    config_dir_raw()
+}
+
+fn config_dir_raw() -> PathBuf {
+    let base = getenv("XDG_CONFIG_HOME").unwrap_or_else(|| "~/.config".into());
+    expand(base).join("plugpanel")
+}
+
+/// Move a harness-bridge-era `~/.config/hbridge` to the plugpanel path, once
+/// per process, so catalogs and saved keys survive the rename.
+pub fn migrate_legacy_config_dir() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let new = config_dir_raw();
+        let Some(parent) = new.parent() else { return };
+        let old = parent.join("hbridge");
+        if new.exists() || !old.is_dir() {
+            return;
+        }
+        if fs::rename(&old, &new).is_err() {
+            // A rename can fail across filesystems or on a read-only parent;
+            // a copy still carries the user's catalog and saved keys over.
+            let _ = copy_tree(&old, &new);
+        }
+    });
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// The home directory as `~` expands it: $HOME, else the account's home.
@@ -87,13 +141,17 @@ pub fn path_str(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Whether a file is one of hbridge's generated shims.
+/// Whether a file is one of plugpanel's generated shims (from this or the
+/// previous name).
 pub fn is_shim(path: &Path) -> bool {
     let mut buf = [0u8; 512];
     match fs::File::open(path) {
         Ok(mut file) => {
             let n = file.read(&mut buf).unwrap_or(0);
-            buf[..n].windows(SHIM_MARKER.len()).any(|w| w == SHIM_MARKER.as_bytes())
+            let head = &buf[..n];
+            [SHIM_MARKER, LEGACY_SHIM_MARKER]
+                .iter()
+                .any(|marker| head.windows(marker.len()).any(|w| w == marker.as_bytes()))
         }
         Err(_) => false,
     }
@@ -118,7 +176,7 @@ fn search_path(binary: &str, env: &Env, skip_shims: bool) -> Option<String> {
     None
 }
 
-/// Find a harness binary on PATH, skipping hbridge's own wrapper shims.
+/// Find a harness binary on PATH, skipping plugpanel's own wrapper shims.
 pub fn which(binary: &str, env: &Env) -> Option<String> {
     search_path(binary, env, true)
 }
@@ -328,7 +386,7 @@ mod tests {
 
     #[test]
     fn quoting_matches_python_shlex() {
-        assert_eq!(shell_quote("hbridge"), "hbridge");
+        assert_eq!(shell_quote("plugpanel"), "plugpanel");
         assert_eq!(shell_quote(""), "''");
         assert_eq!(shell_quote("a b"), "'a b'");
         assert_eq!(shell_quote("it's"), "'it'\"'\"'s'");

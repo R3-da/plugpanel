@@ -1,35 +1,35 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="96" alt="harness-bridge logo">
+  <img src="docs/assets/logo.svg" width="96" alt="plugpanel logo">
 </p>
 
-<h1 align="center">harness-bridge</h1>
+<h1 align="center">plugpanel</h1>
 
 <p align="center">
-  <a href="https://github.com/R3-da/harness-bridge/actions/workflows/ci.yml"><img src="https://github.com/R3-da/harness-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/R3-da/plugpanel/actions/workflows/ci.yml"><img src="https://github.com/R3-da/plugpanel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20(experimental)-lightgrey.svg" alt="macOS, Linux, and Windows (experimental)">
-  <a href="https://github.com/R3-da/harness-bridge/releases"><img src="https://img.shields.io/badge/status-alpha-orange.svg" alt="Status: alpha"></a>
+  <a href="https://github.com/R3-da/plugpanel/releases"><img src="https://img.shields.io/badge/status-alpha-orange.svg" alt="Status: alpha"></a>
 </p>
 
 <p align="center">
-  One catalog and one command, <code>hbridge</code>, to point your coding-agent
-  harnesses at the provider you want: their own subscription, an
+  One catalog and one command, <code>plugpanel</code>, to plug your coding-agent
+  harnesses into the provider you want: their own subscription, an
   <strong>OpenCode Go</strong> subscription, or <strong>OpenRouter</strong>.
 </p>
 
 > [!WARNING]
-> **Alpha.** harness-bridge works day to day, but commands, the catalog format
+> **Alpha.** plugpanel works day to day, but commands, the catalog format
 > and the files it writes can still change between releases, and harnesses
-> change their own config formats often. Check `hbridge status` after
+> change their own config formats often. Check `plugpanel status` after
 > upgrading a harness, and expect rough edges.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
-  <img src="docs/assets/screenshot-light.png" alt="hbridge ui: seven harnesses, including OpenCode, on the left, each plugged into a provider on the right; Kilo is grayed out as not installed">
+  <img src="docs/assets/screenshot-light.png" alt="plugpanel ui: seven harnesses, including OpenCode, on the left, each plugged into a provider on the right; Kilo is grayed out as not installed">
 </picture>
 
 ```console
-$ hbridge status
+$ plugpanel status
 claude    anthropic    default models
 codex     go           deepseek-v4.1-flash
 opencode  go           opencode-go/deepseek-v4.1-flash
@@ -53,19 +53,21 @@ its provider configured differently: an `env` block in Claude Code's
 `settings.json`, `model_provider` plus a `[model_providers.*]` table in
 Codex's `config.toml`, a model plus a separate state file in Kilo, and so on.
 Each also has its own traps (see [Harness notes](#harness-notes)).
-hbridge handles all of that from one catalog.
+plugpanel handles all of that from one catalog — it is the patch panel for
+your coding agents: each harness is a cable, each provider a socket, and a
+switch moves the plug and leaves it there.
 
 ## Install
 
-**Download** from [Releases](https://github.com/R3-da/harness-bridge/releases)
+**Download** from [Releases](https://github.com/R3-da/plugpanel/releases)
 (macOS and Linux on x86_64 and arm64; Windows on x86_64, experimental):
 
-- **CLI:** `hbridge-<version>-<platform>.tar.gz` (`.zip` on Windows) holds
-  one binary; put `hbridge` on your `PATH`.
+- **CLI:** `plugpanel-<version>-<platform>.tar.gz` (`.zip` on Windows) holds
+  one binary; put `plugpanel` on your `PATH`.
 - **Desktop app:** `.dmg` (macOS), `.deb`, `.rpm` or `.AppImage` (Linux),
   `.msi` or `-setup.exe` (Windows).
   The macOS app isn't notarized yet: after copying it to Applications, run
-  `xattr -dr com.apple.quarantine "/Applications/Harness Bridge.app"` once.
+  `xattr -dr com.apple.quarantine "/Applications/Plugpanel.app"` once.
 
 > [!NOTE]
 > **Windows support is experimental.** It builds and passes its unit tests in
@@ -77,19 +79,27 @@ hbridge handles all of that from one catalog.
 **Or build** with Cargo:
 
 ```sh
-cargo install --git https://github.com/R3-da/harness-bridge hbridge
-hbridge install-shims        # optional: ccuse, cxuse, claude-go, codex-or, ...
-hbridge doctor               # check binaries, configs and keys
+cargo install --git https://github.com/R3-da/plugpanel plugpanel
+plugpanel install-shims        # optional: ccuse, cxuse, claude-go, codex-or, ...
+plugpanel doctor               # check binaries, configs and keys
 ```
 
 Nix users: see [Nix and home-manager](#nix-and-home-manager).
+
+> [!NOTE]
+> **Renamed.** This was harness-bridge (`hbridge`) before 0.4.0. An existing
+> `~/.config/hbridge`, including saved keys, moves to `~/.config/plugpanel` on
+> the first run; `HBRIDGE_CATALOG`, `HBRIDGE_KEYSTORE` and shims written by
+> the old binary are still recognised. Run `plugpanel use <tool> <provider>`
+> once per harness so the `hbridge` command stored in Codex's auth table or
+> Claude Code's `apiKeyHelper` is rewritten as `plugpanel`.
 
 ## Two kinds of switch
 
 | | Command | Writes config? | Reaches |
 | --- | --- | --- | --- |
-| **Permanent** | `hbridge use <tool> <provider>` (or `ccuse go`, …) | yes | every surface that reads the tool's config: shells, IDE extensions, desktop apps |
-| **One-shot** | `hbridge run <tool> <provider> -- args` (or `codex-go`, …) | never | only the process it starts |
+| **Permanent** | `plugpanel use <tool> <provider>` (or `ccuse go`, …) | yes | every surface that reads the tool's config: shells, IDE extensions, desktop apps |
+| **One-shot** | `plugpanel run <tool> <provider> -- args` (or `codex-go`, …) | never | only the process it starts |
 
 A permanent switch is the only way to reach surfaces that bypass your shell.
 The ChatGPT desktop app, for example, runs its own bundled Codex that reads
@@ -98,22 +108,22 @@ The ChatGPT desktop app, for example, runs its own bundled Codex that reads
 ## Commands
 
 ```text
-hbridge status [tool...]          current provider and model of each harness
-hbridge use <tool> [provider]     permanent switch (no provider: show status)
-hbridge run <tool> [provider] [-- args]
+plugpanel status [tool...]          current provider and model of each harness
+plugpanel use <tool> [provider]     permanent switch (no provider: show status)
+plugpanel run <tool> [provider] [-- args]
                                    launch; with a provider, only for this run
-hbridge providers [tool...]       what each harness can use
-hbridge key <credential>          print a key (used by config-file helpers)
-hbridge key set|remove <credential>
+plugpanel providers [tool...]       what each harness can use
+plugpanel key <credential>          print a key (used by config-file helpers)
+plugpanel key set|remove <credential>
                                    save (hidden prompt or stdin) or remove a key
-hbridge key list                  where each key comes from (never the value)
-hbridge login <tool>              run the harness's own subscription login
-hbridge doctor                    check binaries, configs and credentials
-hbridge ui [--port N] [--no-open]  the routing page in a browser
-hbridge catalog [--path]          the merged catalog as JSON
-hbridge init                      write a starter ~/.config/hbridge/catalog.toml
-hbridge install-shims [--dir D] [--wrap] [tool...]
-hbridge uninstall-shims [--dir D]
+plugpanel key list                  where each key comes from (never the value)
+plugpanel login <tool>              run the harness's own subscription login
+plugpanel doctor                    check binaries, configs and credentials
+plugpanel ui [--port N] [--no-open]  the routing page in a browser
+plugpanel catalog [--path]          the merged catalog as JSON
+plugpanel init                      write a starter ~/.config/plugpanel/catalog.toml
+plugpanel install-shims [--dir D] [--wrap] [tool...]
+plugpanel uninstall-shims [--dir D]
 ```
 
 Tools: `claude` (`cc`), `codex` (`cx`), `opencode` (`oc`), `kilo` (`k`), `pi`, `hermes` (`h`),
@@ -124,24 +134,24 @@ Providers: `anthropic`, `openai`, `github` (`copilot`), `go` (`opencode-go`),
 
 ### Shims
 
-`hbridge install-shims` writes short commands into `~/.local/bin`:
+`plugpanel install-shims` writes short commands into `~/.local/bin`:
 
 | Shim | Runs |
 | --- | --- |
-| `ccuse`, `cxuse`, `ocuse`, `kuse`, `piuse`, `huse`, `cpuse` | `hbridge use <tool> "$@"` |
-| `<tool>-<provider>`, e.g. `claude-go`, `codex-or`, `kilo-openai` | `hbridge run <tool> <provider> -- "$@"` |
-| with `--wrap`: `claude`, `codex`, … | `hbridge run <tool> default -- "$@"` |
+| `ccuse`, `cxuse`, `ocuse`, `kuse`, `piuse`, `huse`, `cpuse` | `plugpanel use <tool> "$@"` |
+| `<tool>-<provider>`, e.g. `claude-go`, `codex-or`, `kilo-openai` | `plugpanel run <tool> <provider> -- "$@"` |
+| with `--wrap`: `claude`, `codex`, … | `plugpanel run <tool> default -- "$@"` |
 
 The `--wrap` shims put the configured provider's key into plain launches.
 That matters for Claude Code on OpenCode Go when you don't rely on
-`apiKeyHelper`. When hbridge looks up the real binary, it skips its own
+`apiKeyHelper`. When plugpanel looks up the real binary, it skips its own
 shims, so shadowing `claude` on `PATH` is safe. `uninstall-shims` only
-removes files that hbridge wrote.
+removes files that plugpanel wrote.
 
 ## Routing UI (optional)
 
 ```sh
-hbridge ui            # opens the routing page in your browser
+plugpanel ui            # opens the routing page in your browser
 ```
 
 ![Dragging Codex onto OpenCode Go, then clicking Claude Code and OpenRouter](docs/assets/demo.gif)
@@ -149,7 +159,7 @@ hbridge ui            # opens the routing page in your browser
 Your harnesses are listed on the left and providers on the right, with a
 line for each current route. Drag a harness onto a provider, or click one
 and then the other, to switch it. Each link is the same permanent switch as
-`hbridge use`: it rewrites that harness's own config. Harnesses that aren't
+`plugpanel use`: it rewrites that harness's own config. Harnesses that aren't
 installed are grayed out. While you drag, providers the harness can't use
 are dimmed. A provider with no key available shows a warning. Selecting a
 harness lists the matching `ccuse` / `codex-go` style commands. The page
@@ -158,24 +168,24 @@ Keyboard: Tab to a harness, Enter, Tab to a provider, Enter; Esc cancels.
 
 Provider cards also manage access. A key provider has **Add key** (or
 **Replace** / **Remove**): paste the key into a masked field and it is saved
-in hbridge's key store, never shown again. A subscription card lists each
+in plugpanel's key store, never shown again. A subscription card lists each
 harness that signs in to it, whether it is logged in, and a **Log in** button
 that starts the harness's own login (`claude auth login`, `codex login`,
 `copilot login`) so you finish it in your browser. If a login needs a
 terminal, the page says so and names the command to run.
 
-The page is served by hbridge itself on `127.0.0.1` only. It needs no
+The page is served by plugpanel itself on `127.0.0.1` only. It needs no
 extra installs. Every request must carry the random token in the
-URL that `hbridge ui` prints, and requests whose `Host` is not the loopback
+URL that `plugpanel ui` prints, and requests whose `Host` is not the loopback
 address are refused. Keys never reach the page; it only learns whether one
 was found and from which source. Use `--no-open` to print the URL without
 opening a browser, and `--port` to pick a fixed port.
 
 ## The catalog
 
-Built-in defaults ship with hbridge: providers, credentials, and a model
-per harness and provider. Your file at `~/.config/hbridge/catalog.toml` (or
-`$HBRIDGE_CATALOG`) is deep-merged on top, so it only needs what you change:
+Built-in defaults ship with plugpanel: providers, credentials, and a model
+per harness and provider. Your file at `~/.config/plugpanel/catalog.toml` (or
+`$PLUGPANEL_CATALOG`) is deep-merged on top, so it only needs what you change:
 
 ```toml
 # A different model for Codex on OpenCode Go.
@@ -187,16 +197,16 @@ model = "glm-5.3"
 ANTHROPIC_DEFAULT_SONNET_MODEL = "kimi-k3"
 ```
 
-Run `hbridge catalog` to see the merged result, and
-[`default_catalog.toml`](rust/hbridge/assets/default_catalog.toml) for every key,
+Run `plugpanel catalog` to see the merged result, and
+[`default_catalog.toml`](rust/plugpanel/assets/default_catalog.toml) for every key,
 with comments.
 
 ### Credentials
 
-A key saved with `hbridge key set` (or **Add key** on the routing page) wins
+A key saved with `plugpanel key set` (or **Add key** on the routing page) wins
 over everything else. It goes to the macOS Keychain or the Linux Secret
-Service (service `hbridge`), or to a `0600` file under
-`~/.config/hbridge/keys/` when neither exists or `HBRIDGE_KEYSTORE=file` is
+Service (service `plugpanel`), or to a `0600` file under
+`~/.config/plugpanel/keys/` when neither exists or `PLUGPANEL_KEYSTORE=file` is
 set. Remove it and the catalog sources apply again.
 
 Otherwise keys are read from the sources you list, first match wins. They
@@ -214,11 +224,11 @@ sources = [
 
 Some surfaces can't receive environment variables, such as Codex in the
 desktop app or Claude Code in VS Code. For those, the permanent switch writes
-a command that calls `hbridge key <credential>` at request time: Codex's
+a command that calls `plugpanel key <credential>` at request time: Codex's
 `[model_providers.<id>.auth]` and Claude Code's `apiKeyHelper`. By default
-it stores the absolute path of the hbridge that ran the switch. If you sync
-those config files across machines, set `[settings] self = "hbridge"` so
-they store the bare command name instead.
+it stores the absolute path of the plugpanel binary that ran the switch. If
+you sync those config files across machines, set `[settings] self = "plugpanel"`
+so they store the bare command name instead.
 
 ## Harness notes
 
@@ -228,7 +238,7 @@ What each permanent switch edits, and the traps it handles:
   `~/.claude`): sets the `env` block (base URL and model tiers) and
   `apiKeyHelper`, so the VS Code extension and other bundled binaries get the
   key too. Your other `env` keys and `model` are left alone. Switching back to
-  `anthropic` removes them, and only removes an `apiKeyHelper` that hbridge
+  `anthropic` removes them, and only removes an `apiKeyHelper` that plugpanel
   wrote. Launches clear stray `ANTHROPIC_*` variables, which would otherwise
   override the configuration. Non-Claude models get
   `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`.
@@ -240,9 +250,9 @@ What each permanent switch edits, and the traps it handles:
   key beats the ChatGPT login and would silently take you off the
   subscription. One-shots pass `-c`/`-m` before any subcommand; Codex
   requires that order. The desktop app sometimes writes a second top-level
-  `model` pair; hbridge removes it.
+  `model` pair; plugpanel removes it.
   A provider's `models` list (slugs, or `{ slug, name }`) is written to
-  `hbridge-models-<provider>.json` next to `config.toml`, and
+  `plugpanel-models-<provider>.json` next to `config.toml`, and
   `model_catalog_json` points at it. Without it the ChatGPT desktop app's
   model picker only offers OpenAI's models, which another provider rejects.
   Each entry copies the shape of a model from `codex debug models --bundled`,
@@ -281,7 +291,7 @@ What each permanent switch edits, and the traps it handles:
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to
   `providers.json` when they are missing, with an `apiKeyCommand` that runs
-  `hbridge key`; an entry you already have is never touched. BYOK models are
+  `plugpanel key`; an entry you already have is never touched. BYOK models are
   selected as `<entry name>/<model>`. One-shots pass `--model` and point
   `COPILOT_PROVIDERS_CONFIG` at a copy with the entry, leaving your
   `providers.json` alone. Launches unset the legacy
@@ -294,61 +304,61 @@ file's permissions.
 
 ## Desktop app
 
-`packages.harness-bridge-desktop` is a small native app (Tauri) built on the
+`packages.plugpanel-desktop` is a small native app (Tauri) built on the
 same engine:
 
 - **Menu bar / tray icon** with one sub-menu per installed harness: its
   providers, the current one ticked. Clicking one switches it, exactly like
-  `hbridge use`, and a notification says what changed. The menu re-reads
+  `plugpanel use`, and a notification says what changed. The menu re-reads
   every harness's config every 20 seconds, so CLI switches show up too.
 - **Open routing page…** shows the drag-to-link page in a native window. Its
   server runs inside the app on a private port with its own token, so there
-  is no separate `hbridge ui` to keep running or up to date.
+  is no separate `plugpanel ui` to keep running or up to date.
 - When Nix installs a newer build, the menu offers to restart into it.
 
-With home-manager, set `programs.hbridge.desktop.enable = true;`. On macOS
-the package holds `Harness Bridge.app` under `Applications/`; link it into
-`~/Applications` however your setup links Nix apps. `hbridge-desktop
+With home-manager, set `programs.plugpanel.desktop.enable = true;`. On macOS
+the package holds `Plugpanel.app` under `Applications/`; link it into
+`~/Applications` however your setup links Nix apps. `plugpanel-desktop
 --print-menu` prints what the menu would show, without a GUI.
 
 ## Nix and home-manager
 
 ```nix
 {
-  inputs.hbridge.url = "github:R3-da/harness-bridge";
+  inputs.plugpanel.url = "github:R3-da/plugpanel";
 
   # in your home-manager configuration:
-  imports = [ inputs.hbridge.homeManagerModules.default ];
-  programs.hbridge = {
+  imports = [ inputs.plugpanel.homeManagerModules.default ];
+  programs.plugpanel = {
     enable = true;
     shims.wrap = true;               # claude/codex/... inject keys on launch
     harnesses = {                    # installed, and launched by store path
       claude = pkgs.claude-code;
       codex = pkgs.codex;
     };
-    # Machine-specific values, generated into ~/.config/hbridge/catalog.toml:
+    # Machine-specific values, generated into ~/.config/plugpanel/catalog.toml:
     settings.credentials.opencode-go.sources = [
       { file = config.sops.secrets.opencode_go_api_key.path; }
     ];
     # Models you want to edit without a rebuild, in your dotfiles:
-    catalogFile = "${config.home.homeDirectory}/dotfiles/hbridge.toml";
+    catalogFile = "${config.home.homeDirectory}/dotfiles/plugpanel.toml";
   };
 }
 ```
 
 With `shims.wrap`, the wrappers take over the profile's `claude`, `codex`,
-… entries, so list the harnesses in `harnesses`: hbridge then launches them
+… entries, so list the harnesses in `harnesses`: plugpanel then launches them
 by store path, and the rest of each package stays on PATH.
 
-The module installs the package, writes `~/.config/hbridge/catalog.toml`
+The module installs the package, writes `~/.config/plugpanel/catalog.toml`
 (with `catalogFile` as an `include`), and builds the shims from the built-in
 catalog plus `settings`. It sets `settings.self` to the profile's
-`bin/hbridge`, so commands written into config files survive upgrades and
+`bin/plugpanel`, so commands written into config files survive upgrades and
 garbage collection. Providers that exist only in `catalogFile` get no
-one-shot shims; run `hbridge install-shims` for those.
+one-shot shims; run `plugpanel install-shims` for those.
 
 A catalog can `include` other catalogs. They are merged before the
-including file's own keys: `include = ["~/dotfiles/hbridge.toml"]`.
+including file's own keys: `include = ["~/dotfiles/plugpanel.toml"]`.
 `nix build` runs the test suite.
 
 ## Development
@@ -361,7 +371,7 @@ cd rust && cargo build && cargo test   # build, then every test
 nix flake check                        # what CI runs
 ```
 
-`dev <args>` runs this checkout's hbridge against a sandboxed home.
+`dev <args>` runs this checkout's plugpanel against a sandboxed home.
 Changes are listed in [CHANGELOG.md](CHANGELOG.md); planned work is in
 [TODO.md](TODO.md).
 

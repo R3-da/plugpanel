@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// A user-facing error: printed as `hbridge: <message>`, exit status 1.
+/// A user-facing error: printed as `plugpanel: <message>`, exit status 1.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String);
 
