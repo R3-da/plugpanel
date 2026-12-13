@@ -32,6 +32,8 @@ plugpanel writes may change between minor versions.
   CI runs `cargo audit` on `rust/Cargo.lock` instead. The release workflow
   bundles its downloads with `actions/upload-artifact@v7` and unpacks them
   with `actions/download-artifact@v8`, which fails on a digest mismatch.
+- `serde_json` 1.0.154 → 1.0.157, moving past three RustSec advisories
+  (RUSTSEC-2026-0649, -0650 and -0659). No other dependency moved.
 
 Releases before this one shipped as harness-bridge (`hbridge`); their entries
 below use that name.
