@@ -421,7 +421,7 @@ fn cmd_models(global: &Global, words: &[String], json: bool, live: bool, refresh
                         let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
                         println!("  {:<10} {}{note}", "", ids.join(", "));
                     } else {
-                        println!("  {:<10} {}{note}", "", format!("{} models:", options.len()));
+                        println!("  {:<10} {} models{note}", "", options.len());
                         for option in &options {
                             println!("  {:<10}   {}", "", option.id);
                         }
