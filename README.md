@@ -113,6 +113,9 @@ plugpanel use <tool> [provider]     permanent switch (no provider: show status)
 plugpanel run <tool> [provider] [-- args]
                                    launch; with a provider, only for this run
 plugpanel providers [tool...]       what each harness can use
+plugpanel models [tool] [provider]  the models each link can pick, per harness
+plugpanel model <tool> <provider> [model]
+                                    show or pick the model for one link
 plugpanel key <credential>          print a key (used by config-file helpers)
 plugpanel key set|remove <credential>
                                    save (hidden prompt or stdin) or remove a key
@@ -131,6 +134,36 @@ Tools: `claude` (`cc`), `codex` (`cx`), `opencode` (`oc`), `kilo` (`k`), `pi`, `
 Providers: `anthropic`, `openai`, `github` (`copilot`), `go` (`opencode-go`),
 `openrouter` (`or`).
 `sub` / `subscription` always means the tool's own subscription.
+
+### Models per link
+
+A harness's model can differ per provider, and each harness spells the same
+provider model its own way (`deepseek-v4.1-flash` in Codex,
+`opencode-go/deepseek-v4.1-flash` in OpenCode). Picking is therefore per
+link, and plugpanel renders the string that harness expects:
+
+```console
+$ plugpanel models codex go
+codex
+  go         deepseek-v4.1-flash  (current)
+             deepseek-v4.1-flash, deepseek-v4-pro, kimi-k3, glm-5.3, minimax-m3, qwen3.8-max
+
+$ plugpanel model codex go kimi-k3     # Codex on OpenCode Go, on Kimi K3
+codex: go: model kimi-k3 (applied)
+```
+
+Picks are written to `~/.config/plugpanel/models.toml`, never to your
+hand-written catalog, and merged after it. `plugpanel model <tool>
+<provider> --reset` returns to the catalog default, and `use <tool>
+<provider> --model <model>` does the pick and the switch in one step. When
+the pick changes the link a harness is using now, its config is rewritten
+immediately; picks on other links wait for the next switch. The routing
+page has the same picker in each row of the per-link table.
+
+Lists come from `[providers.<name>.models]`, written once in the provider's
+own naming; each harness renders them through `model_id` (for example
+`opencode-go/{slug}`). Providers without a list show `tool default` until
+one is added.
 
 ### Shims
 

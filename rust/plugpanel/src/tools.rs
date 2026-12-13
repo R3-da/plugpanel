@@ -79,6 +79,47 @@ pub fn configured(catalog: &Catalog) -> Vec<&'static str> {
     ADAPTERS.iter().map(|(n, _)| *n).filter(|n| catalog.tools().contains_key(*n)).collect()
 }
 
+/// A model a provider serves, already rendered for one harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelOption {
+    pub id: String,
+    pub label: String,
+}
+
+/// The models one link (harness × provider) can be pointed at: the
+/// provider's catalog list, rendered through the harness's `model_id`
+/// template so every harness gets the spelling it expects. Empty when the
+/// provider's list is not known.
+pub fn model_options(catalog: &Catalog, tool: &str, provider: &str) -> Vec<ModelOption> {
+    let template = catalog
+        .tool_providers(tool)
+        .ok()
+        .and_then(|providers| providers.get(provider))
+        .and_then(|spec| spec.get("model_id"))
+        .and_then(Value::as_str)
+        .unwrap_or("{slug}");
+    let Some(models) = catalog.provider(provider).get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    models
+        .iter()
+        .filter_map(|entry| match entry {
+            Value::String(slug) => Some(ModelOption {
+                id: template.replace("{slug}", slug).replace("{provider}", provider),
+                label: slug.clone(),
+            }),
+            Value::Object(spec) => {
+                let slug = str_of(spec, "slug")?;
+                Some(ModelOption {
+                    id: template.replace("{slug}", slug).replace("{provider}", provider),
+                    label: str_of(spec, "name").unwrap_or(slug).to_string(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// How config files should invoke plugpanel (for `plugpanel key ...`).
 pub fn self_command(catalog: &Catalog) -> Vec<String> {
     let mut command = match catalog.settings().get("self") {
@@ -140,6 +181,16 @@ const CLAUDE_BASE_KEYS: [&str; 10] = [
     "ANTHROPIC_SMALL_FAST_MODEL",
     "CLAUDE_CODE_SUBAGENT_MODEL",
     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+];
+
+/// Claude Code names one model once per tier. A provider's `model` (or a
+/// model picked for that link) fills all of them, so a picked model really is
+/// the model every tier gets.
+const CLAUDE_MODEL_KEYS: [&str; 4] = [
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
 ];
 
 // Codex: a provider's `models` list becomes a Codex model catalog file, which
@@ -343,8 +394,14 @@ impl<'a> Tool<'a> {
     fn launch_args(&self, provider: &str, env: &mut Env) -> Result<Vec<String>> {
         match self.kind {
             Kind::Claude => {
-                for (key, value) in object(self.provider_spec(provider)?.get("env")) {
+                let spec = self.provider_spec(provider)?;
+                for (key, value) in object(spec.get("env")) {
                     env.insert(key, value_text(&value));
+                }
+                if let Some(model) = str_of(spec, "model").filter(|m| !m.is_empty()) {
+                    for key in CLAUDE_MODEL_KEYS {
+                        env.insert(key.into(), model.into());
+                    }
                 }
                 self.claude_token(provider, env, true)?;
                 Ok(Vec::new())
@@ -470,8 +527,14 @@ impl<'a> Tool<'a> {
         let managed = self.claude_managed_keys()?;
         let mut env: Object =
             object(settings.get("env")).into_iter().filter(|(k, _)| !managed.contains(k)).collect();
-        for (key, value) in object(self.provider_spec(provider)?.get("env")) {
+        let spec = self.provider_spec(provider)?;
+        for (key, value) in object(spec.get("env")) {
             env.insert(key, Value::String(value_text(&value)));
+        }
+        if let Some(model) = str_of(spec, "model").filter(|m| !m.is_empty()) {
+            for key in CLAUDE_MODEL_KEYS {
+                env.insert(key.into(), Value::String(model.into()));
+            }
         }
         if env.is_empty() {
             settings.shift_remove("env");

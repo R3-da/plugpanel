@@ -6,7 +6,7 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
-use crate::catalog::{user_catalog_path, Catalog};
+use crate::catalog::{self, user_catalog_path, Catalog};
 use crate::credentials;
 use crate::keystore;
 use crate::shims;
@@ -16,7 +16,7 @@ use crate::util::{expand, process_env, shell_split};
 use crate::{bail, Error, Result, VERSION};
 
 const USAGE: &str = "usage: plugpanel [-h] [--version] [--catalog CATALOG] \
-{status,use,run,key,login,providers,catalog,init,doctor,install-shims,ui,uninstall-shims} ...";
+{status,use,run,key,login,providers,models,model,catalog,init,doctor,install-shims,ui,uninstall-shims} ...";
 
 const HELP: &str = "\
 Switch coding-agent harnesses between subscriptions and API providers.
@@ -30,6 +30,10 @@ commands:
                                print, save or remove an API key
   login <tool>                 run a harness's own subscription login
   providers [tool ...]         list the providers and models each harness can use
+  models [tool] [provider] [--json]
+                               list the models each link (harness on a provider) can pick
+  model <tool> <provider> [model] [--reset]
+                               show or pick the model for one harness on one provider
   catalog [--path]             print the merged catalog as JSON
   init [--force]               write a starter user catalog
   doctor                       check binaries, configs and credentials
@@ -49,6 +53,8 @@ examples:
   plugpanel use claude sub            Claude Code back on the subscription
   plugpanel run kilo openrouter       one OpenRouter session, config untouched
   plugpanel run codex go -- exec \"fix the tests\"
+  plugpanel models codex go           which models Codex can use on OpenCode Go
+  plugpanel model codex go kimi-k3    Codex on OpenCode Go, on Kimi K3
   plugpanel install-shims             ccuse, cxuse, claude-go, codex-or, ...
   plugpanel ui                        drag harnesses onto providers in a browser
 ";
@@ -63,6 +69,9 @@ pub const STARTER_CATALOG: &str = r#"# plugpanel catalog: merged on top of the b
 # Example: use a different model for Codex on OpenCode Go.
 # [tools.codex.providers.go]
 # model = "glm-5.3"
+
+# Models picked from the routing page or `plugpanel model` are written to
+# ~/.config/plugpanel/models.toml and merged after this file.
 
 # Example: keep the models in a dotfiles repository and merge them in.
 # Included files are merged before this file's own keys.
@@ -134,12 +143,35 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
     let code = match command.as_str() {
         "status" => cmd_status(&global, &positional(&rest)?)?,
         "use" => {
-            let words = positional(&rest)?;
+            let (_, values) = split_flags(&rest, &[], &["--model"])?;
+            let words = rest_positionals(&rest, &["--model"]);
+            let model = values.get("--model").map(String::as_str);
             match words.as_slice() {
-                [tool] => cmd_use(&global, tool, None)?,
-                [tool, provider] => cmd_use(&global, tool, Some(provider))?,
+                [tool] => cmd_use(&global, tool, None, model)?,
+                [tool, provider] => cmd_use(&global, tool, Some(provider), model)?,
                 [] => return Ok(Outcome::Usage(Usage("the following arguments are required: tool".into()))),
                 _ => return Ok(Outcome::Usage(Usage(format!("unrecognized arguments: {}", words[2..].join(" "))))),
+            }
+        }
+        "models" => {
+            let (flags, _) = split_flags(&rest, &["--json"], &[])?;
+            cmd_models(&global, &rest_positionals(&rest, &[]), flags.contains(&"--json"))?
+        }
+        "model" => {
+            let (flags, _) = split_flags(&rest, &["--reset"], &[])?;
+            let words = rest_positionals(&rest, &[]);
+            match words.as_slice() {
+                [tool, provider] => {
+                    cmd_model(&global, tool, provider, None, flags.contains(&"--reset"))?
+                }
+                [tool, provider, model] => {
+                    cmd_model(&global, tool, provider, Some(model), flags.contains(&"--reset"))?
+                }
+                _ => {
+                    return Ok(Outcome::Usage(Usage(
+                        "the following arguments are required: tool, provider".into(),
+                    )))
+                }
             }
         }
         "run" => {
@@ -215,7 +247,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
         other => {
             return Ok(Outcome::Usage(Usage(format!(
                 "argument command: invalid choice: '{other}' (choose from 'status', 'use', 'run', 'key', 'login', \
-'providers', 'catalog', 'init', 'doctor', 'install-shims', 'ui', 'uninstall-shims')"
+'providers', 'models', 'model', 'catalog', 'init', 'doctor', 'install-shims', 'ui', 'uninstall-shims')"
             ))))
         }
     };
@@ -304,17 +336,127 @@ fn cmd_status(global: &Global, wanted: &[String]) -> Result<i32> {
     Ok(0)
 }
 
-fn cmd_use(global: &Global, tool: &str, provider: Option<&str>) -> Result<i32> {
+fn cmd_use(global: &Global, tool: &str, provider: Option<&str>, model: Option<&str>) -> Result<i32> {
     let catalog = global.catalog()?;
     let tool = tools::get(&catalog, tool)?;
+    if model.is_some() && provider.is_none_or(|p| p == "status") {
+        bail!("--model needs a provider");
+    }
     match provider {
         None | Some("status") => cmd_status(global, &[tool.name.to_string()]),
         Some(name) => {
             let provider = tool.resolve(name)?;
-            println!("{}", tool.set(&provider)?);
+            match model {
+                Some(model) => {
+                    catalog::set_model_override(tool.name, &provider, Some(model))?;
+                    // Reload so the switch writes the model just picked.
+                    let fresh = Catalog::load(global.catalog.as_deref())?;
+                    let fresh_tool = tools::get(&fresh, tool.name)?;
+                    println!("{}", fresh_tool.set(&provider)?);
+                }
+                None => println!("{}", tool.set(&provider)?),
+            }
             Ok(0)
         }
     }
+}
+
+fn cmd_models(global: &Global, words: &[String], json: bool) -> Result<i32> {
+    let catalog = global.catalog()?;
+    let names: Vec<String> = match words.first() {
+        Some(name) => vec![canonical_name(name).to_string()],
+        None => tools::configured(&catalog).iter().map(|s| s.to_string()).collect(),
+    };
+    let mut tree = serde_json::Map::new();
+    for name in names {
+        let tool = tools::get(&catalog, &name)?;
+        let current = which_harness(&tool).and_then(|_| tool.status().ok()).and_then(|s| s.provider);
+        let mut links = serde_json::Map::new();
+        if !json {
+            println!("{name}");
+        }
+        for (provider, _) in catalog.tool_providers(&name)? {
+            if let Some(wanted) = words.get(1) {
+                let matches = wanted == provider || tool.resolve(wanted).ok().as_deref() == Some(provider);
+                if !matches {
+                    continue;
+                }
+            }
+            let model = model_of_spec(tool.provider_spec(provider)?);
+            let options = tools::model_options(&catalog, &name, provider);
+            links.insert(
+                provider.clone(),
+                json!({
+                    "model": model,
+                    "current": current.as_deref() == Some(provider.as_str()),
+                    "options": options
+                        .iter()
+                        .map(|o| json!({"id": o.id, "label": o.label}))
+                        .collect::<Vec<_>>(),
+                }),
+            );
+            if !json {
+                let flag = if current.as_deref() == Some(provider.as_str()) { "  (current)" } else { "" };
+                println!("  {provider:<10} {model}{flag}");
+                if !options.is_empty() {
+                    let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
+                    println!("  {:<10} {}", "", ids.join(", "));
+                }
+            }
+        }
+        tree.insert(name, Value::Object(links));
+    }
+    if json {
+        println!("{}", crate::files::to_json_indent(&Value::Object(tree), 2));
+    }
+    Ok(0)
+}
+
+fn cmd_model(global: &Global, tool: &str, provider: &str, model: Option<&str>, reset: bool) -> Result<i32> {
+    if model.is_some() && reset {
+        bail!("pick a model or --reset, not both");
+    }
+    let catalog = global.catalog()?;
+    let tool = tools::get(&catalog, tool)?;
+    let provider = tool.resolve(provider)?;
+    let options = tools::model_options(&catalog, tool.name, &provider);
+    let current = model_of_spec(tool.provider_spec(&provider)?);
+    if model.is_none() && !reset {
+        println!("{} → {provider}", tool.label());
+        println!("  model    {current}");
+        if options.is_empty() {
+            println!("  options  none known for this provider yet");
+        } else {
+            for option in options {
+                let mark = if option.id == current { "*" } else { " " };
+                println!("  {mark} {}", option.id);
+            }
+        }
+        return Ok(0);
+    }
+
+    catalog::set_model_override(tool.name, &provider, model)?;
+    // Reload, then re-apply when this is the harness's current link, so the
+    // pick takes effect now rather than at the next switch.
+    let fresh = Catalog::load(global.catalog.as_deref())?;
+    let fresh_tool = tools::get(&fresh, tool.name)?;
+    let active = fresh_tool.status().ok().and_then(|s| s.provider).as_deref() == Some(provider.as_str());
+    if active {
+        fresh_tool.set(&provider)?;
+    }
+    match model {
+        Some(model) => {
+            let listed = options.is_empty() || options.iter().any(|o| o.id == model);
+            let note = if listed { "" } else { " (not in the catalog list)" };
+            let applied = if active { " (applied)" } else { "" };
+            println!("{}: {provider}: model {model}{note}{applied}", tool.label());
+        }
+        None => {
+            let applied = if active { " (applied)" } else { "" };
+            println!("{}: {provider}: model back to the catalog default{applied}", tool.label());
+        }
+    }
+    Ok(0)
 }
 
 fn cmd_run(global: &Global, tool: &str, rest: &[String], print: bool) -> Result<i32> {
@@ -460,6 +602,13 @@ fn cmd_providers(global: &Global, wanted: &[String]) -> Result<i32> {
 
 /// A provider's model as the listings show it.
 pub fn model_of(spec: &Value) -> String {
+    match spec.as_object() {
+        Some(spec) => model_of_spec(spec),
+        None => "tool default".into(),
+    }
+}
+
+pub fn model_of_spec(spec: &serde_json::Map<String, Value>) -> String {
     if let Some(model) = spec.get("model").and_then(Value::as_str).filter(|m| !m.is_empty()) {
         return model.to_string();
     }

@@ -35,6 +35,11 @@ fn state_describes_harnesses_and_providers() {
     assert_eq!(codex["label"], "Codex");
     assert_eq!(codex["supported"], json!(["openai", "go", "openrouter"]));
     assert_eq!(codex["models"]["go"], "deepseek-v4.1-flash");
+    let go_options = codex["model_options"]["go"].as_array().unwrap();
+    assert_eq!(go_options[0]["id"], "deepseek-v4.1-flash");
+    assert!(go_options.iter().any(|o| o["id"] == "kimi-k3"));
+    let opencode_go = &tool(&state, "opencode")["model_options"]["go"][0]["id"];
+    assert_eq!(opencode_go, "opencode-go/deepseek-v4.1-flash");
     assert_eq!(codex["one_shots"]["openrouter"], "codex-or");
     assert_eq!(codex["switch_command"], "cxuse");
     assert_eq!(codex["subscription"], "openai");
@@ -133,6 +138,35 @@ fn use_errors() {
     let no_token = Req::post("/api/use", json!({"tool": "codex", "provider": "go"})).no_token();
     assert_eq!(server.request(no_token).status, 403);
     assert_eq!(server.request(Req::post("/api/nope", json!({}))).status, 404);
+}
+
+#[test]
+fn model_pick_applies_to_the_current_link() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    // Not the current link yet: stored, config untouched.
+    let response = server
+        .request(Req::post("/api/model", json!({"tool": "codex", "provider": "go", "model": "kimi-k3"})));
+    assert_eq!(response.status, 200, "{}", response.text());
+    assert!(response.json()["message"].as_str().unwrap().contains("kimi-k3"));
+    assert!(!home.exists(".codex/config.toml"));
+
+    // Switching to it uses the picked model.
+    server.request(Req::post("/api/use", json!({"tool": "codex", "provider": "go"})));
+    contains(&home.read(".codex/config.toml"), "model = \"kimi-k3\"");
+
+    // On the active link a pick applies immediately, and reset undoes it.
+    let response = server
+        .request(Req::post("/api/model", json!({"tool": "codex", "provider": "go", "model": "glm-5.3"})));
+    assert_eq!(response.status, 200, "{}", response.text());
+    contains(&home.read(".codex/config.toml"), "model = \"glm-5.3\"");
+    assert_eq!(tool(&response.json()["state"], "codex")["models"]["go"], "glm-5.3");
+
+    let response =
+        server.request(Req::post("/api/model", json!({"tool": "codex", "provider": "go", "model": null})));
+    assert_eq!(response.status, 200);
+    contains(&home.read(".codex/config.toml"), "model = \"deepseek-v4.1-flash\"");
+    assert!(!home.exists(".config/plugpanel/models.toml"));
 }
 
 #[test]

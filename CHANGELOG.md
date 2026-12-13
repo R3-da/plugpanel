@@ -9,6 +9,19 @@ plugpanel writes may change between minor versions.
 
 ## [Unreleased]
 
+### Added
+
+- **Per-link model picker.** `plugpanel models [tool] [provider]` lists the
+  models each harness can be pointed at on each provider, rendered in that
+  harness's own spelling; `plugpanel model <tool> <provider> <model>` (or
+  `use ... --model`) picks one. Picks live in `~/.config/plugpanel/models.toml`
+  and are merged after the catalog, so the user's catalog is never rewritten;
+  a pick on the link a harness uses now is applied immediately. The routing
+  page has the same picker in each row of its per-link table. Provider lists
+  are canonical (`[providers.<name>.models]`), and each harness renders them
+  through `model_id` (for example `opencode-go/{slug}`) so one list serves
+  every harness.
+
 ### Changed
 
 - **Renamed: harness-bridge is now plugpanel.** The binary is `plugpanel`,

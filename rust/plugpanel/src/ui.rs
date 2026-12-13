@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
-use crate::catalog::Catalog;
+use crate::catalog::{self, Catalog};
 use crate::cli::model_of;
 use crate::shims::default_switch;
 use crate::tools::{self, which_harness, Status, Tool};
@@ -283,6 +283,16 @@ pub fn build_state(catalog: &Catalog, logins: &mut LoginTable) -> Result<Value> 
             .collect();
         let models: Map<String, Value> =
             tool_providers.iter().map(|(p, s)| (p.clone(), json!(model_of(s)))).collect();
+        let model_options: Map<String, Value> = tool_providers
+            .keys()
+            .map(|provider| {
+                let options: Vec<Value> = tools::model_options(catalog, name, provider)
+                    .into_iter()
+                    .map(|o| json!({"id": o.id, "label": o.label}))
+                    .collect();
+                (provider.clone(), json!(options))
+            })
+            .collect();
         let one_shots: Map<String, Value> =
             tool_providers.keys().map(|p| (p.clone(), json!(one_shot(catalog, name, p)))).collect();
         let switch = tool
@@ -302,6 +312,7 @@ pub fn build_state(catalog: &Catalog, logins: &mut LoginTable) -> Result<Value> 
             "subscription": tool.spec.get("subscription"),
             "supported": tool_providers.keys().collect::<Vec<_>>(),
             "models": models,
+            "model_options": model_options,
             "one_shots": one_shots,
             "switch_command": switch,
             "provider": Value::Null,
@@ -523,7 +534,10 @@ impl Server {
                     Err(error) => json_response(500, json!({"error": error.0})),
                 }
             }
-            ("POST", path) if ["/api/use", "/api/key", "/api/key/remove", "/api/login"].contains(&path) => {
+            ("POST", path)
+                if ["/api/use", "/api/key", "/api/key/remove", "/api/login", "/api/model"]
+                    .contains(&path) =>
+            {
                 if let Some(denied) = self.guard(&request, false) {
                     return denied;
                 }
@@ -543,12 +557,26 @@ impl Server {
                 };
                 let mut logins = self.logins.lock().unwrap();
                 let result = self.catalog().and_then(|catalog| {
-                    let message = match path {
-                        "/api/use" => use_provider(&catalog, &body),
-                        "/api/key" => key_set(&catalog, &body),
-                        "/api/key/remove" => key_remove(&catalog, &body),
-                        _ => start_login(&catalog, &body, &mut logins),
-                    }?;
+                    let (message, catalog) = match path {
+                        "/api/use" => (use_provider(&catalog, &body)?, catalog),
+                        "/api/key" => (key_set(&catalog, &body)?, catalog),
+                        "/api/key/remove" => (key_remove(&catalog, &body)?, catalog),
+                        "/api/model" => {
+                            let message = model_set(&catalog, &body)?;
+                            // Reload for the new state, and re-apply when the
+                            // pick is on the link the harness uses now.
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            let tool = tools::get(&fresh, &field(&body, "tool")?)?;
+                            let provider = tool.resolve(&field(&body, "provider")?)?;
+                            if tool.status().ok().and_then(|s| s.provider).as_deref()
+                                == Some(provider.as_str())
+                            {
+                                tool.set(&provider)?;
+                            }
+                            (message, fresh)
+                        }
+                        _ => (start_login(&catalog, &body, &mut logins)?, catalog),
+                    };
                     let state = build_state(&catalog, &mut logins)?;
                     Ok(json!({"message": message, "state": state}))
                 });
@@ -609,6 +637,22 @@ fn key_set(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
 fn key_remove(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
     let name = credential(catalog, body)?;
     Ok(if keystore::remove(&name)? { "removed".into() } else { "nothing saved in plugpanel".into() })
+}
+
+/// Pick (or with `model: null`, reset) the model of one harness-provider link.
+fn model_set(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
+    let tool = installed(catalog, &field(body, "tool")?)?;
+    let provider = tool.resolve(&field(body, "provider")?)?;
+    let model = match body.get("model") {
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Some(Value::Null) | None => None,
+        Some(_) => return Err(Error("the model must be text".into())),
+    };
+    catalog::set_model_override(tool.name, &provider, model.as_deref())?;
+    Ok(match &model {
+        Some(model) => format!("{}: {provider}: model {model}", tool.label()),
+        None => format!("{}: {provider}: model back to the catalog default", tool.label()),
+    })
 }
 
 /// Start the harness's own login in the background; it opens the browser.

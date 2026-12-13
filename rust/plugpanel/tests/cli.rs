@@ -46,6 +46,51 @@ fn catalog_flag_overrides_the_default_path() {
     assert_eq!(data["tools"]["codex"]["providers"]["go"]["model"], "from-flag");
 }
 
+// --- picking a model per link ---------------------------------------------
+
+#[test]
+fn models_lists_options_rendered_for_each_harness() {
+    let home = Home::new();
+    let out = home.ok(&["models", "codex"]);
+    contains(&out, "go");
+    contains(&out, "deepseek-v4.1-flash");
+    contains(&out, "kimi-k3");
+    contains(&out, "openrouter");
+    // The same provider slug is spelled the way the harness expects it.
+    let opencode = home.ok(&["models", "opencode", "go"]);
+    contains(&opencode, "opencode-go/deepseek-v4.1-flash");
+    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "--json"])).unwrap();
+    let go = &json["codex"]["go"];
+    assert_eq!(go["model"], "deepseek-v4.1-flash");
+    assert!(go["options"].as_array().unwrap().iter().any(|o| o["id"] == "kimi-k3"));
+}
+
+#[test]
+fn model_pick_applies_to_the_current_link_and_resets() {
+    let home = Home::new();
+    home.ok(&["use", "codex", "go"]);
+    let out = home.ok(&["model", "codex", "go", "kimi-k3"]);
+    contains(&out, "kimi-k3");
+    contains(&out, "(applied)");
+    contains(&home.read(".codex/config.toml"), "model = \"kimi-k3\"");
+    // The pick lives in the generated overrides file, not the user's catalog.
+    contains(&home.read(".config/plugpanel/models.toml"), "[tools.codex.providers.go]");
+    contains(&home.ok(&["models", "codex", "go"]), "kimi-k3  (current)");
+    home.ok(&["model", "codex", "go", "--reset"]);
+    contains(&home.read(".codex/config.toml"), "model = \"deepseek-v4.1-flash\"");
+    assert!(!home.exists(".config/plugpanel/models.toml"));
+}
+
+#[test]
+fn use_can_pick_the_model_in_one_step() {
+    let home = Home::new();
+    home.ok(&["use", "claude", "go", "--model", "kimi-k3"]);
+    let settings = home.read_json(".claude/settings.json");
+    assert_eq!(settings["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"], "kimi-k3");
+    assert_eq!(settings["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"], "kimi-k3");
+    assert_eq!(settings["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "kimi-k3");
+}
+
 // --- renaming from harness-bridge ------------------------------------------
 
 #[test]

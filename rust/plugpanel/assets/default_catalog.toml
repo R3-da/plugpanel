@@ -36,6 +36,16 @@ label = "OpenCode Go"
 description = "Flat-rate subscription, one key for every harness"
 aliases = ["opencode-go", "opencode"]
 credential = "opencode-go"
+# Models this provider serves, in its own naming. Each harness renders these
+# through its `model_id` template (below), so one list serves every harness.
+models = [
+  { slug = "deepseek-v4.1-flash", name = "DeepSeek V4.1 Flash" },
+  { slug = "deepseek-v4-pro", name = "DeepSeek V4 Pro" },
+  { slug = "kimi-k3", name = "Kimi K3" },
+  { slug = "glm-5.3", name = "GLM 5.3" },
+  { slug = "minimax-m3", name = "MiniMax M3" },
+  { slug = "qwen3.8-max", name = "Qwen 3.8 Max" },
+]
 
 [providers.openrouter]
 label = "OpenRouter"
@@ -44,6 +54,10 @@ aliases = ["or"]
 credential = "openrouter"
 # One-shot command names: claude-openrouter and claude-or, codex-or, ...
 shim_names = ["openrouter", "or"]
+models = [
+  { slug = "deepseek/deepseek-v4.1-flash", name = "DeepSeek V4.1 Flash" },
+  { slug = "minimax/minimax-m3", name = "MiniMax M3" },
+]
 
 # ---------------------------------------------------------------------------
 # Credentials: where keys come from. The first source that yields a value
@@ -180,11 +194,13 @@ subscription = "go"
 
 [tools.opencode.providers.go]
 model = "opencode-go/deepseek-v4.1-flash"
+model_id = "opencode-go/{slug}"
 small_model = "opencode-go/glm-5.3-flash"
 key_env = ["OPENCODE_API_KEY"]
 
 [tools.opencode.providers.openrouter]
 model = "openrouter/deepseek/deepseek-v4.1-flash"
+model_id = "openrouter/{slug}"
 small_model = "openrouter/deepseek/deepseek-v4.1-flash"
 key_env = ["OPENROUTER_API_KEY"]
 
@@ -205,11 +221,13 @@ unset_env = ["OPENAI_API_KEY"]
 
 [tools.kilo.providers.go]
 model = "opencode-go/deepseek-v4.1-flash"
+model_id = "opencode-go/{slug}"
 small_model = "opencode-go/glm-5.3-flash"
 key_env = ["OPENCODE_API_KEY"]
 
 [tools.kilo.providers.openrouter]
 model = "openrouter/deepseek/deepseek-v4.1-flash"
+model_id = "openrouter/{slug}"
 small_model = "openrouter/deepseek/deepseek-v4.1-flash"
 key_env = ["OPENROUTER_API_KEY"]
 
