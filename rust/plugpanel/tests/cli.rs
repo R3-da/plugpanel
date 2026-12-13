@@ -49,17 +49,42 @@ fn catalog_flag_overrides_the_default_path() {
 // --- picking a model per link ---------------------------------------------
 
 #[test]
+fn models_ask_the_provider_and_cache_its_answer() {
+    let home = Home::new();
+    let port = serve_models_once(r#"{"data":[{"id":"live-a","name":"Live A"},{"id":"live-b"}]}"#);
+    home.write(
+        "catalog.toml",
+        &format!("[providers.go]\nmodels_url = \"http://127.0.0.1:{port}/models\"\nmodels_auth = \"none\"\n"),
+    );
+    let out = home.ok(&["models", "codex", "go"]);
+    contains(&out, "live-a");
+    contains(&out, "live-b");
+    contains(&out, "[live]");
+    // The provider is gone now: an hour of cache still answers.
+    let again = home.ok(&["models", "codex", "go"]);
+    contains(&again, "live-a");
+    contains(&again, "[cached]");
+    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "go", "--json"])).unwrap();
+    assert_eq!(json["codex"]["go"]["source"], "cache");
+    assert!(json["codex"]["go"]["options"].as_array().unwrap().iter().any(|o| o["id"] == "live-a"));
+    // --refresh cannot reach it, so the catalog list is the fallback.
+    let offline = home.ok(&["models", "codex", "go", "--refresh"]);
+    contains(&offline, "deepseek-v4.1-flash");
+    contains(&offline, "[catalog:");
+}
+
+#[test]
 fn models_lists_options_rendered_for_each_harness() {
     let home = Home::new();
-    let out = home.ok(&["models", "codex"]);
+    let out = home.ok(&["models", "codex", "--catalog"]);
     contains(&out, "go");
     contains(&out, "deepseek-v4.1-flash");
     contains(&out, "kimi-k3");
     contains(&out, "openrouter");
     // The same provider slug is spelled the way the harness expects it.
-    let opencode = home.ok(&["models", "opencode", "go"]);
+    let opencode = home.ok(&["models", "opencode", "go", "--catalog"]);
     contains(&opencode, "opencode-go/deepseek-v4.1-flash");
-    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "--json"])).unwrap();
+    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "--json", "--catalog"])).unwrap();
     let go = &json["codex"]["go"];
     assert_eq!(go["model"], "deepseek-v4.1-flash");
     assert!(go["options"].as_array().unwrap().iter().any(|o| o["id"] == "kimi-k3"));
@@ -74,11 +99,12 @@ fn models_include_the_links_own_curated_list() {
         "catalog.toml",
         "[tools.codex.providers.go]\nmodels = [\n  { slug = \"kimi-k3.1-pro\", name = \"Kimi K3.1 Pro\" },\n]\n",
     );
-    let listing = home.ok(&["models", "codex", "go"]);
+    let listing = home.ok(&["models", "codex", "go", "--catalog"]);
     contains(&listing, "kimi-k3.1-pro");
     // The provider list still fills in the rest.
     contains(&listing, "deepseek-v4.1-flash");
-    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "go", "--json"])).unwrap();
+    let json: Value =
+        serde_json::from_str(&home.ok(&["models", "codex", "go", "--json", "--catalog"])).unwrap();
     let ids: Vec<&str> = json["codex"]["go"]["options"]
         .as_array()
         .unwrap()
@@ -99,7 +125,7 @@ fn model_pick_applies_to_the_current_link_and_resets() {
     contains(&home.read(".codex/config.toml"), "model = \"kimi-k3\"");
     // The pick lives in the generated overrides file, not the user's catalog.
     contains(&home.read(".config/plugpanel/models.toml"), "[tools.codex.providers.go]");
-    contains(&home.ok(&["models", "codex", "go"]), "kimi-k3  (current)");
+    contains(&home.ok(&["models", "codex", "go", "--catalog"]), "kimi-k3  (current)");
     home.ok(&["model", "codex", "go", "--reset"]);
     contains(&home.read(".codex/config.toml"), "model = \"deepseek-v4.1-flash\"");
     assert!(!home.exists(".config/plugpanel/models.toml"));

@@ -170,6 +170,29 @@ fn model_pick_applies_to_the_current_link() {
 }
 
 #[test]
+fn api_models_prefers_the_provider_list() {
+    let home = Home::new();
+    let port = serve_models(r#"{"data":[{"id":"live-a","name":"Live A"}]}"#);
+    home.write(
+        "catalog.toml",
+        &format!("[providers.go]\nmodels_url = \"http://127.0.0.1:{port}/models\"\nmodels_auth = \"none\"\n"),
+    );
+    let server = Server::start(&home);
+    let response = server.request(Req::get("/api/models?tool=codex&provider=go"));
+    assert_eq!(response.status, 200, "{}", response.text());
+    let body = response.json();
+    assert_eq!(body["source"], "live");
+    assert_eq!(body["options"][0]["id"], "live-a");
+
+    // A provider without an endpoint falls back to the catalog list.
+    let response = server.request(Req::get("/api/models?tool=codex&provider=openai"));
+    assert_eq!(response.status, 200);
+    let body = response.json();
+    assert_eq!(body["source"], "catalog");
+    assert!(body["error"].as_str().unwrap().contains("no model list endpoint"));
+}
+
+#[test]
 fn key_endpoints_never_echo_the_key() {
     let home = Home::new();
     let server = Server::start(&home);

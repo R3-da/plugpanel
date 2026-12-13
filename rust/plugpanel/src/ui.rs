@@ -534,6 +534,30 @@ impl Server {
                     Err(error) => json_response(500, json!({"error": error.0})),
                 }
             }
+            ("GET", "/api/models") => {
+                if let Some(denied) = self.guard(&request, false) {
+                    return denied;
+                }
+                let result = self.catalog().and_then(|catalog| {
+                    let tool = tools::get(&catalog, &query_param(&request.query, "tool"))?;
+                    let provider = tool.resolve(&query_param(&request.query, "provider"))?;
+                    let refresh = query_param(&request.query, "refresh") == "1";
+                    let (options, source, error) =
+                        crate::models::options_or_catalog(&catalog, tool.name, &provider, refresh);
+                    Ok(json!({
+                        "options": options
+                            .iter()
+                            .map(|o| json!({"id": o.id, "label": o.label}))
+                            .collect::<Vec<_>>(),
+                        "source": source,
+                        "error": error,
+                    }))
+                });
+                match result {
+                    Ok(value) => json_response(200, value),
+                    Err(error) => json_response(422, json!({"error": error.0})),
+                }
+            }
             ("POST", path)
                 if ["/api/use", "/api/key", "/api/key/remove", "/api/login", "/api/model"]
                     .contains(&path) =>

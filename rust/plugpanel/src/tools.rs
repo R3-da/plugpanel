@@ -90,6 +90,18 @@ pub struct ModelOption {
 /// provider's catalog list, rendered through the harness's `model_id`
 /// template so every harness gets the spelling it expects. Empty when the
 /// provider's list is not known.
+/// A provider model id as one harness spells it (`opencode-go/<slug>`).
+pub fn render_model_id(catalog: &Catalog, tool: &str, provider: &str, slug: &str) -> String {
+    let template = catalog
+        .tool_providers(tool)
+        .ok()
+        .and_then(|providers| providers.get(provider))
+        .and_then(|spec| spec.get("model_id"))
+        .and_then(Value::as_str)
+        .unwrap_or("{slug}");
+    template.replace("{slug}", slug).replace("{provider}", provider)
+}
+
 pub fn model_options(catalog: &Catalog, tool: &str, provider: &str) -> Vec<ModelOption> {
     let link = catalog.tool_providers(tool).ok().and_then(|providers| providers.get(provider));
     let template = link.and_then(|spec| spec.get("model_id")).and_then(Value::as_str).unwrap_or("{slug}");

@@ -10,6 +10,7 @@ pub mod credentials;
 pub mod error;
 pub mod files;
 pub mod keystore;
+pub mod models;
 pub mod shims;
 pub mod sys;
 pub mod tools;

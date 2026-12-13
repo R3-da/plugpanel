@@ -182,15 +182,26 @@ dialog.key-dialog::backdrop { background: rgba(20, 20, 19, .35); }
   margin-top: 28px; background: var(--surface); border: 1px solid var(--border);
   border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow);
 }
-.detail h3 { margin: 0 0 4px; font-size: 15px; }
+.detail h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: baseline; gap: 10px; }
+.detail button.link {
+  font: inherit; font-size: 12px; color: var(--focus); background: none;
+  border: 0; padding: 0; cursor: pointer; text-decoration: underline;
+}
+.detail button.link:hover { text-decoration: none; }
 .detail p { margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
 .table-wrap { overflow-x: auto; }
-.detail table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 520px; }
+.detail table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 520px; table-layout: fixed; }
+.detail th:nth-child(1), .detail td:nth-child(1) { width: 24%; }
+.detail th:nth-child(2), .detail td:nth-child(2) { width: 36%; }
+.detail th:nth-child(3), .detail td:nth-child(3),
+.detail th:nth-child(4), .detail td:nth-child(4) { width: 20%; }
+.detail td:nth-child(3), .detail td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; }
 .detail code { white-space: nowrap; }
 .detail th, .detail td { text-align: left; padding: 6px 10px 6px 0; border-top: 1px solid var(--border); vertical-align: top; }
 .detail th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; border-top: none; }
 .detail td.model { color: var(--muted); overflow-wrap: anywhere; }
 .detail select.model-select {
+  width: 100%;
   max-width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
@@ -469,13 +480,19 @@ function renderDetail() {
     );
   });
   detail.replaceChildren(el("div", { class: "detail" },
-    el("h3", {}, `${tool.label}: pick a provider`),
+    el("h3", {}, `${tool.label}: pick a provider`,
+      el("button", {
+        class: "link",
+        title: "Ask each provider what it serves",
+        onclick: () => refreshModels(tool.id, true),
+      }, "refresh models")),
     pathList([["binary", tool.binary || "not found on PATH", !!tool.binary],
       ...tool.files.map((f) => [f.label, f.path, f.exists])]),
     el("div", { class: "table-wrap" }, el("table", {},
       el("thead", {}, el("tr", {}, el("th", {}, "Provider"), el("th", {}, "Model"), el("th", {}, "Switch"), el("th", {}, "One run only"))),
       el("tbody", {}, rows))),
   ));
+  refreshModels(tool.id);
 }
 
 function modelPicker(tool, providerId) {
@@ -485,6 +502,7 @@ function modelPicker(tool, providerId) {
   const known = options.some((option) => option.id === current);
   const select = el("select", {
     class: "model-select",
+    dataset: { tool: tool.id, provider: providerId },
     "aria-label": `Model for ${tool.label} on ${providerById(providerId)?.label || providerId}`,
     onchange: (event) => setModel(tool, providerId, event.target.value),
   });
@@ -514,6 +532,44 @@ async function setModel(tool, providerId, model) {
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+// Replace a picker's options with the provider's own list, keeping the
+// current choice and the reset entry.
+function applyModelOptions(select, options, current) {
+  const known = options.some((option) => option.id === current);
+  select.replaceChildren();
+  if (!known) select.append(el("option", { value: "" }, current || "tool default"));
+  for (const option of options) {
+    select.append(el("option", { value: option.id },
+      option.label === option.id ? option.id : `${option.label} · ${option.id}`));
+  }
+  select.append(el("option", { value: "__reset" }, "reset to catalog default"));
+  select.value = known ? current : "";
+}
+
+// Ask every provider of this harness what it serves. Cached for an hour
+// unless `force`; the catalog list stays if a provider cannot answer.
+async function refreshModels(toolId, force = false) {
+  const tool = toolById(toolId);
+  if (!tool) return;
+  await Promise.all(tool.supported.map(async (providerId) => {
+    try {
+      const query = `tool=${encodeURIComponent(tool.id)}&provider=${encodeURIComponent(providerId)}`;
+      const result = await api(`/api/models?${query}${force ? "&refresh=1" : ""}`);
+      const select = document.querySelector(
+        `.model-select[data-tool="${tool.id}"][data-provider="${providerId}"]`);
+      if (!select || !result.options || !result.options.length) return;
+      applyModelOptions(select, result.options, tool.models[providerId]);
+      const provider = providerById(providerId)?.label || providerId;
+      select.title = result.source === "live" ? `Live from ${provider}`
+        : result.source === "cache" ? `Cached list from ${provider}`
+        : `Catalog list${result.error ? ` — ${result.error}` : ""}`;
+      select.dataset.source = result.source;
+    } catch (error) {
+      // Leave the catalog list in place.
+    }
+  }));
 }
 
 function markTargets() {

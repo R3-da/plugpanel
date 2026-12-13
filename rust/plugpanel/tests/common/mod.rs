@@ -21,6 +21,46 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_plugpanel");
+
+/// A tiny HTTP server that answers every request with `body`; returns its
+/// port. For the model-list tests, which must not touch the network.
+pub fn serve_models(body: impl Into<String>) -> u16 {
+    let body = body.into();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            answer_once(&mut stream, &body);
+        }
+    });
+    port
+}
+
+/// Like [`serve_models`], but answers one request and then goes away, so the
+/// cache can be tested.
+pub fn serve_models_once(body: impl Into<String>) -> u16 {
+    let body = body.into();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            answer_once(&mut stream, &body);
+        }
+    });
+    port
+}
+
+fn answer_once(stream: &mut std::net::TcpStream, body: &str) {
+    let mut buf = [0u8; 4096];
+    let _ = stream.read(&mut buf);
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let _ = stream.write_all(response.as_bytes());
+}
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Fake Hermes: `config set <key> <value>` / `config get <key>`, one file per

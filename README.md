@@ -160,10 +160,20 @@ the pick changes the link a harness is using now, its config is rewritten
 immediately; picks on other links wait for the next switch. The routing
 page has the same picker in each row of the per-link table.
 
-Lists come from `[providers.<name>.models]`, written once in the provider's
-own naming; each harness renders them through `model_id` (for example
-`opencode-go/{slug}`). Providers without a list show `tool default` until
-one is added.
+The lists come from the provider itself: `models` asks its `/models`
+endpoint (`[providers.<name>].models_url`, with `models_auth = "bearer"` and
+the provider's credential, or `"none"` for a public list) and caches the
+answer for an hour. `--refresh` asks again, `--catalog` never asks, and
+`--json` reports the source. If a provider cannot answer (no key, offline,
+no endpoint such as a ChatGPT/Claude subscription login), the catalog list is
+used and the reason is shown. The same happens in the routing page, whose
+dropdowns fill from `/api/models` and whose **refresh models** link re-asks.
+
+Provider answers are filtered to chat models: embeddings, `:batch` variants
+and image/audio generators are left out of the picker. Provider lists can be
+added or narrowed in `[providers.<name>.models]`, written once in the
+provider's own naming; each harness renders them through `model_id` (for
+example `opencode-go/{slug}`).
 
 ### Shims
 

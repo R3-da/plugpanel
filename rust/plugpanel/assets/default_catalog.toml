@@ -36,6 +36,9 @@ label = "OpenCode Go"
 description = "Flat-rate subscription, one key for every harness"
 aliases = ["opencode-go", "opencode"]
 credential = "opencode-go"
+# Where the provider lists what it serves, and how to authenticate.
+models_url = "https://opencode.ai/zen/go/v1/models"
+models_auth = "bearer"
 # Models this provider serves, in its own naming. Each harness renders these
 # through its `model_id` template (below), so one list serves every harness.
 models = [
@@ -52,6 +55,8 @@ label = "OpenRouter"
 description = "Pay per token, one key for every harness"
 aliases = ["or"]
 credential = "openrouter"
+models_url = "https://openrouter.ai/api/v1/models"
+models_auth = "none"
 # One-shot command names: claude-openrouter and claude-or, codex-or, ...
 shim_names = ["openrouter", "or"]
 models = [

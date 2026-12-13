@@ -30,8 +30,8 @@ commands:
                                print, save or remove an API key
   login <tool>                 run a harness's own subscription login
   providers [tool ...]         list the providers and models each harness can use
-  models [tool] [provider] [--json]
-                               list the models each link (harness on a provider) can pick
+  models [tool] [provider] [--json] [--catalog] [--refresh]
+                               list the models each link can pick, from the provider
   model <tool> <provider> [model] [--reset]
                                show or pick the model for one harness on one provider
   catalog [--path]             print the merged catalog as JSON
@@ -154,8 +154,14 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
             }
         }
         "models" => {
-            let (flags, _) = split_flags(&rest, &["--json"], &[])?;
-            cmd_models(&global, &rest_positionals(&rest, &[]), flags.contains(&"--json"))?
+            let (flags, _) = split_flags(&rest, &["--json", "--catalog", "--refresh"], &[])?;
+            cmd_models(
+                &global,
+                &rest_positionals(&rest, &[]),
+                flags.contains(&"--json"),
+                !flags.contains(&"--catalog"),
+                flags.contains(&"--refresh"),
+            )?
         }
         "model" => {
             let (flags, _) = split_flags(&rest, &["--reset"], &[])?;
@@ -361,7 +367,7 @@ fn cmd_use(global: &Global, tool: &str, provider: Option<&str>, model: Option<&s
     }
 }
 
-fn cmd_models(global: &Global, words: &[String], json: bool) -> Result<i32> {
+fn cmd_models(global: &Global, words: &[String], json: bool, live: bool, refresh: bool) -> Result<i32> {
     let catalog = global.catalog()?;
     let names: Vec<String> = match words.first() {
         Some(name) => vec![canonical_name(name).to_string()],
@@ -383,12 +389,18 @@ fn cmd_models(global: &Global, words: &[String], json: bool) -> Result<i32> {
                 }
             }
             let model = model_of_spec(tool.provider_spec(provider)?);
-            let options = tools::model_options(&catalog, &name, provider);
+            let (options, source, error) = if live {
+                crate::models::options_or_catalog(&catalog, &name, provider, refresh)
+            } else {
+                (tools::model_options(&catalog, &name, provider), "catalog", None)
+            };
             links.insert(
                 provider.clone(),
                 json!({
                     "model": model,
                     "current": current.as_deref() == Some(provider.as_str()),
+                    "source": source,
+                    "error": error,
                     "options": options
                         .iter()
                         .map(|o| json!({"id": o.id, "label": o.label}))
@@ -399,8 +411,21 @@ fn cmd_models(global: &Global, words: &[String], json: bool) -> Result<i32> {
                 let flag = if current.as_deref() == Some(provider.as_str()) { "  (current)" } else { "" };
                 println!("  {provider:<10} {model}{flag}");
                 if !options.is_empty() {
-                    let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
-                    println!("  {:<10} {}", "", ids.join(", "));
+                    let note = match (source, error.as_deref()) {
+                        ("live", _) => "  [live]".to_string(),
+                        ("cache", _) => "  [cached]".to_string(),
+                        (_, Some(reason)) => format!("  [catalog: {reason}]"),
+                        _ => String::new(),
+                    };
+                    if options.len() <= 8 {
+                        let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
+                        println!("  {:<10} {}{note}", "", ids.join(", "));
+                    } else {
+                        println!("  {:<10} {}{note}", "", format!("{} models:", options.len()));
+                        for option in &options {
+                            println!("  {:<10}   {}", "", option.id);
+                        }
+                    }
                 }
             }
         }

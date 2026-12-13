@@ -11,6 +11,17 @@ plugpanel writes may change between minor versions.
 
 ### Added
 
+- **Model lists now come from the provider.** `plugpanel models` asks each
+  provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
+  publicly), filters out embeddings, `:batch` and image/audio endpoints, and
+  caches the answer for an hour; `--refresh` asks again, `--catalog` stays
+  offline, and `--json` reports whether the list is live, cached or the
+  catalog fallback. The routing page's per-link dropdowns fill from
+  `/api/models` with a **refresh models** link, so they show what the
+  provider actually serves rather than the catalog's curated list. Providers
+  without an endpoint (subscription logins) keep the catalog list with the
+  reason shown.
+
 - **Per-link model picker.** `plugpanel models [tool] [provider]` lists the
   models each harness can be pointed at on each provider, rendered in that
   harness's own spelling; `plugpanel model <tool> <provider> <model>` (or
@@ -24,6 +35,8 @@ plugpanel writes may change between minor versions.
 
 ### Changed
 
+- Adds `minreq` (rustls, no runtime dependency) for the provider `/models`
+  requests. Model lists are cached under `~/.cache/plugpanel/models/`.
 - **Renamed: harness-bridge is now plugpanel.** The binary is `plugpanel`,
   the crates are `plugpanel` and `plugpanel-desktop`, the Nix packages are
   `packages.plugpanel` / `packages.plugpanel-desktop`, the home-manager
