@@ -40,8 +40,8 @@ plugpanel writes may change between minor versions.
 
 ### Changed
 
-- Adds `minreq` (rustls, no runtime dependency) for the provider `/models`
-  requests. Model lists are cached under `~/.cache/plugpanel/models/`.
+- Adds `ureq` (rustls 0.23, no runtime dependency) for the provider
+  `/models` requests. Model lists are cached under `~/.cache/plugpanel/models/`.
 - **Renamed: harness-bridge is now plugpanel.** The binary is `plugpanel`,
   the crates are `plugpanel` and `plugpanel-desktop`, the Nix packages are
   `packages.plugpanel` / `packages.plugpanel-desktop`, the home-manager

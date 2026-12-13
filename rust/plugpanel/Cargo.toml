@@ -21,7 +21,7 @@ path = "src/main.rs"
 
 [dependencies]
 getrandom = "0.3"
-minreq = { version = "2", default-features = false, features = ["https-rustls"] }
+ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 shlex = "1"

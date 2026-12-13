@@ -8,7 +8,7 @@
 //! self-hosted endpoints).
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -69,7 +69,8 @@ pub fn live_models(catalog: &Catalog, provider: &str, refresh: bool) -> Result<L
         }
     }
 
-    let mut request = minreq::get(url).with_timeout(TIMEOUT_SECS).with_header("Accept", "application/json");
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(TIMEOUT_SECS)).build();
+    let mut request = agent.get(url).set("Accept", "application/json");
     if spec.get("models_auth").and_then(Value::as_str) == Some("bearer") {
         let credential = spec
             .get("credential")
@@ -79,15 +80,18 @@ pub fn live_models(catalog: &Catalog, provider: &str, refresh: bool) -> Result<L
         let Some(key) = key else {
             bail!("{provider}: no {credential} key found (tried {})", tried.join("; "));
         };
-        request = request.with_header("Authorization", format!("Bearer {key}"));
+        request = request.set("Authorization", &format!("Bearer {key}"));
     }
-    let response =
-        request.send().map_err(|e| Error(format!("{provider}: model list request failed: {e}")))?;
-    if response.status_code != 200 {
-        bail!("{provider}: model list endpoint answered HTTP {}", response.status_code);
-    }
-    let body = response.as_str().map_err(|e| Error(format!("{provider}: could not read model list: {e}")))?;
-    let models = parse_models(body)?;
+    let response = match request.call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(code, _)) => {
+            bail!("{provider}: model list endpoint answered HTTP {code}")
+        }
+        Err(error) => bail!("{provider}: model list request failed: {error}"),
+    };
+    let body =
+        response.into_string().map_err(|e| Error(format!("{provider}: could not read model list: {e}")))?;
+    let models = parse_models(&body)?;
     let _ = write_cache(&path, url, &models);
     Ok(LiveList { models, cached: false })
 }
