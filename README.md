@@ -152,6 +152,8 @@ $ plugpanel model codex go kimi-k3     # Codex on OpenCode Go, on Kimi K3
 codex: go: model kimi-k3 (applied)
 ```
 
+![Codex on OpenCode Go, with the model picker open and "kimi" typed](docs/assets/model-picker.png)
+
 Picks are written to `~/.config/plugpanel/models.toml`, never to your
 hand-written catalog, and merged after it. `plugpanel model <tool>
 <provider> --reset` returns to the catalog default, and `use <tool>

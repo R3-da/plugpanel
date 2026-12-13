@@ -1,4 +1,4 @@
-"""Record the README media: docs/assets/screenshot-{light,dark}.png and demo.gif.
+"""Record the README media: screenshots, demo.gif and model-picker.png.
 
 Runs `plugpanel ui` against a throwaway demo home (fake harness binaries, dummy
 keys) and drives it with Playwright, so no real configuration is involved.
@@ -9,7 +9,7 @@ keys) and drives it with Playwright, so no real configuration is involved.
 The media dev shell provides Playwright, Pillow and a browser (CHROME on
 macOS, Playwright's Chromium on Linux).
 """
-import io, json, os, re, shutil, subprocess, sys, time
+import io, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from PIL import Image
@@ -40,6 +40,34 @@ elif a[:2] == ["config", "get"]: print(d.get(a[2], ""))
     (H / ".pi/agent/settings.json").write_text(json.dumps({"defaultProvider": "openrouter", "defaultModel": "deepseek/deepseek-v4.1-flash"}))
     (H / ".config/opencode/opencode.jsonc").write_text(json.dumps({"model": "opencode-go/deepseek-v4.1-flash"}))
     (H / ".copilot/settings.json").write_text(json.dumps({"model": "auto"}))
+
+LIVE_MODELS = {"data": [
+    {"id": "deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash"},
+    {"id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro"},
+    {"id": "kimi-k3", "name": "Kimi K3"},
+    {"id": "kimi-k3.1-pro", "name": "Kimi K3.1 Pro"},
+    {"id": "glm-5.3", "name": "GLM 5.3"},
+    {"id": "minimax-m3", "name": "MiniMax M3"},
+    {"id": "qwen3.8-max", "name": "Qwen 3.8 Max"},
+]}
+
+def serve_models():
+    """A stand-in for a provider's /models endpoint, so the picker image
+    shows a live list without a real key or network."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps(LIVE_MODELS).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 def start_server():
     env = {"HOME": str(H), "PATH": f"{H}/bin:/usr/bin:/bin", "PLUGPANEL_KEYSTORE": "file",
@@ -89,6 +117,24 @@ with sync_playwright() as p:
         page.screenshot(path=str(OUT / f"screenshot-{scheme}.png"), full_page=True)
         print(scheme, "errors:", errors)
         page.close(); proc.terminate(); proc.wait()
+
+    # --- Model picker ---------------------------------------------------------
+    reset_home()
+    models = serve_models()
+    port = models.server_address[1]
+    (H / ".config/plugpanel/catalog.toml").write_text(
+        f'[providers.go]\nmodels_url = "http://127.0.0.1:{port}/models"\nmodels_auth = "none"\n')
+    proc, url = start_server()
+    page = browser.new_page(viewport={"width": 1100, "height": 1080}, device_scale_factor=2, color_scheme="light")
+    page.add_init_script(DEMO_CSS)
+    page.goto(url); page.wait_for_selector(".tool"); settled(page)
+    page.click('.tool[data-tool="codex"]')
+    page.click('.picker[data-provider="go"] .model-button')
+    page.wait_for_selector('.picker[data-provider="go"] .model-pop:not([hidden])')
+    page.fill('.picker[data-provider="go"] .model-search', "kimi")
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(OUT / "model-picker.png"), full_page=True)
+    page.close(); proc.terminate(); proc.wait(); models.shutdown()
 
     # --- GIF -----------------------------------------------------------------
     reset_home(); proc, url = start_server()
@@ -151,5 +197,5 @@ palette = full.quantize(colors=224, method=Image.Quantize.MEDIANCUT)
 quantized = [img.quantize(palette=palette, dither=Image.Dither.NONE) for img, _ in images]
 quantized[0].save(OUT / "demo.gif", save_all=True, append_images=quantized[1:],
                   duration=[ms for _, ms in images], loop=0, optimize=True, disposal=1)
-for name in ("screenshot-light.png", "screenshot-dark.png", "demo.gif"):
+for name in ("screenshot-light.png", "screenshot-dark.png", "model-picker.png", "demo.gif"):
     print(f"{name}: {(OUT / name).stat().st_size // 1024} KiB")

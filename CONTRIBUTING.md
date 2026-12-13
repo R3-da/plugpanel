@@ -62,8 +62,8 @@ are reviewed like any other change:
 
 ## README media
 
-The screenshots and the demo GIF in `docs/assets/` come from a throwaway demo
-home, never your real setup. After a visible UI change, regenerate them:
+The screenshots, the model-picker image and the demo GIF in `docs/assets/` come
+from a throwaway demo home, never your real setup. After a visible UI change, regenerate them:
 
 ```sh
 (cd rust && cargo build -p plugpanel)
