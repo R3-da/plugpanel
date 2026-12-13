@@ -200,18 +200,56 @@ dialog.key-dialog::backdrop { background: rgba(20, 20, 19, .35); }
 .detail th, .detail td { text-align: left; padding: 6px 10px 6px 0; border-top: 1px solid var(--border); vertical-align: top; }
 .detail th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; border-top: none; }
 .detail td.model { color: var(--muted); overflow-wrap: anywhere; }
-.detail select.model-select {
-  width: 100%;
-  max-width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 3px 6px;
+.picker { position: relative; }
+.model-button {
+  display: flex; align-items: center; gap: 8px; justify-content: space-between;
+  width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 4px 8px; cursor: pointer; text-align: left;
 }
-.detail select.model-select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.model-button:hover { border-color: var(--edge); }
+.model-button[aria-expanded="true"] { border-color: var(--focus); }
+.model-button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-caret { color: var(--muted); font-size: 10px; }
+.model-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.model-pop {
+  position: fixed; z-index: 40; width: min(460px, calc(100vw - 24px));
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(20, 19, 18, .18); padding: 8px;
+}
+.model-pop-head { display: flex; align-items: center; gap: 8px; }
+.model-search {
+  flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--text);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 8px;
+}
+.model-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.model-meta {
+  color: var(--muted); font-size: 11px; white-space: nowrap;
+  max-width: 42%; overflow: hidden; text-overflow: ellipsis;
+}
+.model-refresh {
+  border: 0; background: none; color: var(--muted); cursor: pointer;
+  font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 6px;
+}
+.model-refresh:hover { color: var(--text); background: var(--surface-2); }
+.model-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.model-list li { padding: 6px 8px; border-radius: 7px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.model-list li.group {
+  padding: 9px 8px 3px; cursor: default; color: var(--muted);
+  font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+}
+.model-list li.group:hover { background: none; }
+.model-list li.active { background: var(--surface-2); }
+.model-list li.selected .model-name::before { content: "✓ "; color: var(--focus); }
+.model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-id {
+  margin-left: auto; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%;
+}
+.model-list li.reset { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 7px 7px; color: var(--muted); }
+.model-empty { padding: 12px 8px; color: var(--muted); font-size: 12px; }
+
 .hint { color: var(--muted); font-size: 13px; margin-top: 14px; }
 .paths { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
 .paths dt { color: var(--muted); }
@@ -480,96 +518,301 @@ function renderDetail() {
     );
   });
   detail.replaceChildren(el("div", { class: "detail" },
-    el("h3", {}, `${tool.label}: pick a provider`,
-      el("button", {
-        class: "link",
-        title: "Ask each provider what it serves",
-        onclick: () => refreshModels(tool.id, true),
-      }, "refresh models")),
+    el("h3", {}, `${tool.label}: pick a provider`),
     pathList([["binary", tool.binary || "not found on PATH", !!tool.binary],
       ...tool.files.map((f) => [f.label, f.path, f.exists])]),
     el("div", { class: "table-wrap" }, el("table", {},
       el("thead", {}, el("tr", {}, el("th", {}, "Provider"), el("th", {}, "Model"), el("th", {}, "Switch"), el("th", {}, "One run only"))),
       el("tbody", {}, rows))),
   ));
-  refreshModels(tool.id);
+}
+
+// ------------------------------------------------------------------ picker
+
+const modelCache = new Map();
+let activePicker = null;
+
+document.addEventListener("pointerdown", (event) => {
+  if (activePicker && !event.target.closest(".picker.open")) activePicker.close();
+}, true);
+// Keep the popover glued to its button instead of closing on any scroll
+// (focusing the search field can scroll the page by a pixel).
+window.addEventListener("resize", () => activePicker?.position());
+window.addEventListener("scroll", () => activePicker?.position(), true);
+
+function pickerKey(toolId, providerId) {
+  return `${toolId}|${providerId}`;
+}
+
+function readRecents(toolId, providerId) {
+  try {
+    return JSON.parse(localStorage.getItem(`plugpanel:recent:${toolId}:${providerId}`) || "[]");
+  } catch (error) {
+    return [];
+  }
+}
+
+function rememberRecent(toolId, providerId, id) {
+  if (!id) return;
+  try {
+    const list = [id, ...readRecents(toolId, providerId).filter((other) => other !== id)].slice(0, 5);
+    localStorage.setItem(`plugpanel:recent:${toolId}:${providerId}`, JSON.stringify(list));
+  } catch (error) {
+    // Private mode: recents are a nicety.
+  }
+}
+
+// Ranking: exact id, id prefix, name prefix, word prefix, then substring.
+// Every token must match (AND), so "kimi free" narrows rather than widens.
+function tokenScore(id, name, token) {
+  if (id === token) return 0;
+  if (id.startsWith(token)) return 1;
+  if (name.startsWith(token)) return 2;
+  if (id.split(/[\/\-_.:]/).some((part) => part.startsWith(token))) return 3;
+  if (name.includes(token)) return 4;
+  if (id.includes(token)) return 5;
+  return -1;
+}
+
+function modelScore(model, query) {
+  if (!query) return 0;
+  const id = model.id.toLowerCase();
+  const name = (model.label || "").toLowerCase();
+  let best = 0;
+  for (const token of query.split(/\s+/).filter(Boolean)) {
+    const score = tokenScore(id, name, token);
+    if (score < 0) return -1;
+    best = Math.max(best, score);
+  }
+  return best;
 }
 
 function modelPicker(tool, providerId) {
-  const current = tool.models[providerId] || "tool default";
-  const options = (tool.model_options || {})[providerId] || [];
-  if (!options.length) return el("span", {}, current);
-  const known = options.some((option) => option.id === current);
-  const select = el("select", {
-    class: "model-select",
-    dataset: { tool: tool.id, provider: providerId },
-    "aria-label": `Model for ${tool.label} on ${providerById(providerId)?.label || providerId}`,
-    onchange: (event) => setModel(tool, providerId, event.target.value),
+  const key = pickerKey(tool.id, providerId);
+  const providerLabel = providerById(providerId)?.label || providerId;
+  let data = modelCache.get(key) || null;
+  let open = false;
+
+  const label = el("span", { class: "model-button-label" });
+  const button = el("button", {
+    type: "button",
+    class: "model-button",
+    "aria-haspopup": "listbox",
+    "aria-expanded": "false",
+    "aria-label": `Choose the model for ${tool.label} on ${providerLabel}`,
+  }, label, el("span", { class: "model-caret" }, "\u25be"));
+
+  const search = el("input", {
+    type: "search",
+    class: "model-search",
+    placeholder: "Search models\u2026",
+    role: "combobox",
+    "aria-autocomplete": "list",
+    "aria-expanded": "false",
   });
-  if (!known) select.append(el("option", { value: "" }, current));
-  for (const option of options) {
-    select.append(el("option", { value: option.id },
-      option.label === option.id ? option.id : `${option.label} · ${option.id}`));
+  const meta = el("span", { class: "model-meta" });
+  const refresh = el("button", {
+    type: "button",
+    class: "model-refresh",
+    title: "Ask the provider again",
+    onclick: () => load(true),
+  }, "\u21bb");
+  const list = el("ul", { class: "model-list", role: "listbox" });
+  const empty = el("div", { class: "model-empty", hidden: true }, "No model matches.");
+  const pop = el("div", { class: "model-pop", hidden: true },
+    el("div", { class: "model-pop-head" }, search, meta, refresh), list, empty);
+  const picker = el("div", { class: "picker", dataset: { tool: tool.id, provider: providerId } }, button, pop);
+
+  function current() {
+    return tool.models[providerId] || "tool default";
   }
-  select.append(el("option", { value: "__reset" }, "reset to catalog default"));
-  select.value = known ? current : "";
-  return select;
+
+  function setLabel() {
+    const id = current();
+    const match = data?.options?.find((option) => option.id === id);
+    label.textContent = match && match.label !== match.id ? match.label : id;
+    button.title = match && match.label !== match.id ? `${match.label} \u2014 ${id}` : id;
+  }
+
+  function updateMeta() {
+    if (!data) {
+      meta.textContent = "catalog";
+      meta.title = "";
+      return;
+    }
+    const source = data.source === "live" ? "live" : data.source === "cache" ? "cached" : "catalog";
+    meta.textContent = `${data.options.length} · ${source}`;
+    meta.title = data.error || `${data.options.length} models, ${source}`;
+  }
+
+  function close() {
+    if (!open) return;
+    open = false;
+    pop.hidden = true;
+    picker.classList.remove("open");
+    button.setAttribute("aria-expanded", "false");
+    search.setAttribute("aria-expanded", "false");
+    if (activePicker?.close === close) activePicker = null;
+  }
+
+  function position() {
+    const rect = button.getBoundingClientRect();
+    const width = Math.min(460, window.innerWidth - 24);
+    pop.style.width = `${width}px`;
+    pop.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))}px`;
+    if (window.innerHeight - rect.bottom < 340 && rect.top > 380) {
+      pop.style.top = "auto";
+      pop.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+    } else {
+      pop.style.bottom = "auto";
+      pop.style.top = `${rect.bottom + 6}px`;
+    }
+  }
+
+  function openPicker() {
+    activePicker?.close();
+    open = true;
+    activePicker = { close, position };
+    picker.classList.add("open");
+    pop.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    search.setAttribute("aria-expanded", "true");
+    search.value = "";
+    position();
+    render();
+    search.focus();
+    load(false);
+  }
+
+  async function load(force) {
+    meta.textContent = "loading\u2026";
+    try {
+      const query = `tool=${encodeURIComponent(tool.id)}&provider=${encodeURIComponent(providerId)}`;
+      const result = await api(`/api/models?${query}${force ? "&refresh=1" : ""}`);
+      data = { options: result.options || [], source: result.source, error: result.error };
+      modelCache.set(key, data);
+    } catch (error) {
+      // Keep whatever the catalog put in the button; try again next time.
+      data = data || { options: (tool.model_options || {})[providerId] || [], source: "catalog", error: error.message };
+    }
+    updateMeta();
+    setLabel();
+    render();
+  }
+
+  function setActive(row) {
+    for (const other of list.querySelectorAll("li.active")) other.classList.remove("active");
+    if (row) {
+      row.classList.add("active");
+      search.setAttribute("aria-activedescendant", row.id);
+    }
+  }
+
+  function addRow(option) {
+    const row = el("li", {
+      id: `model-opt-${providerId}-${option.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+      role: "option",
+      "data-id": option.id,
+      class: option.id === current() ? "selected" : "",
+      "aria-selected": String(option.id === current()),
+      onclick: () => choose(option.id),
+      onmouseenter: () => setActive(row),
+    },
+      el("span", { class: "model-name" },
+        option.label && option.label !== option.id ? option.label : option.id),
+      option.label && option.label !== option.id ? el("span", { class: "model-id" }, option.id) : null);
+    list.append(row);
+  }
+
+  function render() {
+    const query = search.value.trim().toLowerCase();
+    const options = data?.options || [];
+    const scored = [];
+    for (const option of options) {
+      const score = modelScore(option, query);
+      if (score >= 0) scored.push({ option, score });
+    }
+    scored.sort((a, b) => a.score - b.score || a.option.id.localeCompare(b.option.id));
+    const items = scored.map((entry) => entry.option);
+    list.replaceChildren();
+    if (!query) {
+      const currentOption = options.find((option) => option.id === current());
+      if (currentOption) {
+        list.append(el("li", { class: "group" }, "Current"));
+        addRow(currentOption);
+      }
+      const recents = readRecents(tool.id, providerId)
+        .filter((id) => id !== current())
+        .map((id) => options.find((option) => option.id === id))
+        .filter(Boolean);
+      if (recents.length) {
+        list.append(el("li", { class: "group" }, "Recent"));
+        for (const option of recents) addRow(option);
+      }
+      if (items.length) list.append(el("li", { class: "group" }, `Models \u00b7 ${items.length}`));
+    }
+    for (const option of items) addRow(option);
+    const reset = el("li", {
+      role: "option",
+      class: "reset",
+      "data-id": "__reset",
+      onclick: () => choose(null),
+      onmouseenter: () => setActive(reset),
+    }, "Reset to catalog default");
+    list.append(reset);
+    empty.hidden = items.length > 0;
+    setActive(list.querySelector('li[role="option"]'));
+    list.scrollTop = 0;
+  }
+
+  async function choose(id) {
+    close();
+    button.focus();
+    if (id) rememberRecent(tool.id, providerId, id);
+    await setModel(tool, providerId, id);
+  }
+
+  button.addEventListener("click", () => (open ? close() : openPicker()));
+  search.addEventListener("input", render);
+  search.addEventListener("keydown", (event) => {
+    const rows = [...list.querySelectorAll('li[role="option"]')];
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!rows.length) return;
+      let index = rows.findIndex((row) => row.classList.contains("active"));
+      index = event.key === "ArrowDown"
+        ? (index + 1) % rows.length
+        : (index - 1 + rows.length) % rows.length;
+      setActive(rows[index]);
+      rows[index].scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const row = list.querySelector('li[role="option"].active');
+      if (row) choose(row.dataset.id === "__reset" ? null : row.dataset.id);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      button.focus();
+    }
+  });
+
+  setLabel();
+  if (data) updateMeta();
+  else meta.textContent = "catalog";
+  return picker;
 }
 
 async function setModel(tool, providerId, model) {
-  if (!model) return;
   try {
     const result = await api("/api/model", {
       method: "POST",
-      body: JSON.stringify({
-        tool: tool.id,
-        provider: providerId,
-        model: model === "__reset" ? null : model,
-      }),
+      body: JSON.stringify({ tool: tool.id, provider: providerId, model }),
     });
     apply(result.state, true);
     toast(result.message);
   } catch (error) {
     toast(error.message, true);
   }
-}
-
-// Replace a picker's options with the provider's own list, keeping the
-// current choice and the reset entry.
-function applyModelOptions(select, options, current) {
-  const known = options.some((option) => option.id === current);
-  select.replaceChildren();
-  if (!known) select.append(el("option", { value: "" }, current || "tool default"));
-  for (const option of options) {
-    select.append(el("option", { value: option.id },
-      option.label === option.id ? option.id : `${option.label} · ${option.id}`));
-  }
-  select.append(el("option", { value: "__reset" }, "reset to catalog default"));
-  select.value = known ? current : "";
-}
-
-// Ask every provider of this harness what it serves. Cached for an hour
-// unless `force`; the catalog list stays if a provider cannot answer.
-async function refreshModels(toolId, force = false) {
-  const tool = toolById(toolId);
-  if (!tool) return;
-  await Promise.all(tool.supported.map(async (providerId) => {
-    try {
-      const query = `tool=${encodeURIComponent(tool.id)}&provider=${encodeURIComponent(providerId)}`;
-      const result = await api(`/api/models?${query}${force ? "&refresh=1" : ""}`);
-      const select = document.querySelector(
-        `.model-select[data-tool="${tool.id}"][data-provider="${providerId}"]`);
-      if (!select || !result.options || !result.options.length) return;
-      applyModelOptions(select, result.options, tool.models[providerId]);
-      const provider = providerById(providerId)?.label || providerId;
-      select.title = result.source === "live" ? `Live from ${provider}`
-        : result.source === "cache" ? `Cached list from ${provider}`
-        : `Catalog list${result.error ? ` — ${result.error}` : ""}`;
-      select.dataset.source = result.source;
-    } catch (error) {
-      // Leave the catalog list in place.
-    }
-  }));
 }
 
 function markTargets() {

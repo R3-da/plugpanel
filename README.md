@@ -167,7 +167,9 @@ answer for an hour. `--refresh` asks again, `--catalog` never asks, and
 `--json` reports the source. If a provider cannot answer (no key, offline,
 no endpoint such as a ChatGPT/Claude subscription login), the catalog list is
 used and the reason is shown. The same happens in the routing page, whose
-dropdowns fill from `/api/models` and whose **refresh models** link re-asks.
+picker is a searchable combobox: type to narrow by name or id (every word must
+match, best matches first), recent picks per link come first, and `↻` asks the
+provider again.
 
 Provider answers are filtered to chat models: embeddings, `:batch` variants
 and image/audio generators are left out of the picker. Provider lists can be

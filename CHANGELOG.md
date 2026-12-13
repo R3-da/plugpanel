@@ -21,6 +21,11 @@ plugpanel writes may change between minor versions.
   provider actually serves rather than the catalog's curated list. Providers
   without an endpoint (subscription logins) keep the catalog list with the
   reason shown.
+- The routing page's model picker is a searchable combobox instead of a long
+  `<select>`: typing ranks exact ids, id/name prefixes and word starts first;
+  every word must match, so `kimi free` narrows. It shows the model name with
+  the id beside it, keeps the last five picks per link under "Recent", marks
+  the current model, and refreshes just that link from the provider.
 
 - **Per-link model picker.** `plugpanel models [tool] [provider]` lists the
   models each harness can be pointed at on each provider, rendered in that
