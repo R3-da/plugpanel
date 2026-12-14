@@ -9,6 +9,8 @@ plugpanel writes may change between minor versions.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - **Model lists now come from the provider.** `plugpanel models` asks each
@@ -16,11 +18,11 @@ plugpanel writes may change between minor versions.
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and
   caches the answer for an hour; `--refresh` asks again, `--catalog` stays
   offline, and `--json` reports whether the list is live, cached or the
-  catalog fallback. The routing page's per-link dropdowns fill from
-  `/api/models` with a **refresh models** link, so they show what the
-  provider actually serves rather than the catalog's curated list. Providers
-  without an endpoint (subscription logins) keep the catalog list with the
-  reason shown.
+  catalog fallback. The routing page's per-link pickers fill from
+  `/api/models` and can re-ask the provider, so they show what the provider
+  actually serves rather than the catalog's curated list. Providers without
+  an endpoint (subscription logins) keep the catalog list with the reason
+  shown.
 - The routing page's model picker is a searchable combobox instead of a long
   `<select>`: typing ranks exact ids, id/name prefixes and word starts first;
   every word must match, so `kimi free` narrows. It shows the model name with
@@ -123,7 +125,8 @@ below use that name.
   subscriptions, OpenCode Go and OpenRouter; shims (`ccuse`, `codex-go`, ...);
   the `hbridge ui` routing page; Nix package and home-manager module.
 
-[Unreleased]: https://github.com/R3-da/plugpanel/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/R3-da/plugpanel/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/R3-da/plugpanel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/R3-da/plugpanel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/R3-da/plugpanel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/R3-da/plugpanel/releases/tag/v0.1.0

@@ -20,7 +20,7 @@
 # Either way $out/bin/plugpanel-desktop starts it.
 rustPlatform.buildRustPackage {
   pname = "plugpanel-desktop";
-  version = "0.3.0";
+  version = "0.4.0";
 
   src = lib.fileset.toSource {
     root = ../.;
