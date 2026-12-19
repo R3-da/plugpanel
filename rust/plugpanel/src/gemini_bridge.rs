@@ -297,10 +297,8 @@ fn rewrite_model_path(path: &str) -> String {
     let Some(default) = providers.get("go").and_then(|spec| spec.get("model")).and_then(Value::as_str) else {
         return path.to_string();
     };
-    let go_models: Vec<String> = crate::tools::model_options(&catalog, "antigravity", "go")
-        .into_iter()
-        .map(|option| option.id)
-        .collect();
+    let go_models: Vec<String> =
+        crate::tools::antigravity_go_choices(&catalog).into_iter().map(|option| option.id).collect();
     rewrite_model_in_path(path, default, &go_models)
 }
 
@@ -310,13 +308,17 @@ fn rewrite_model_in_path(path: &str, default_model: &str, go_models: &[String]) 
     let rest = &path[start..];
     let end = rest.find([':', '?', '/']).unwrap_or(rest.len());
     let model = &rest[..end];
-    if !model.starts_with("gemini-") || go_models.iter().any(|known| known == model) {
+    if go_models.iter().any(|known| known == model) {
         return path.to_string();
     }
-    if default_model.is_empty() {
-        return path.to_string();
-    }
-    format!("{}{}{}", &path[..start], default_model, &rest[end..])
+    let target =
+        match crate::antigravity_acp::carrier_index(model).and_then(|index| go_models.get(index).cloned()) {
+            Some(slug) => Some(slug),
+            None if model.starts_with("gemini-") => Some(default_model.to_string()),
+            None => None,
+        };
+    let Some(target) = target.filter(|target| !target.is_empty()) else { return path.to_string() };
+    format!("{}{}{}", &path[..start], target, &rest[end..])
 }
 
 /// OpenCode Go's Gemini translator rejects function responses carried on a
@@ -439,6 +441,20 @@ mod tests {
             "/v1beta/models/my-model:generateContent"
         );
         assert_eq!(rewrite_model_in_path("/health", "deepseek-v4.1-flash", &go), "/health");
+        // With a full Go list, carriers map back to the Go model at their index.
+        let full: Vec<String> = (0..8).map(|index| format!("go-{index}")).collect();
+        assert_eq!(
+            rewrite_model_in_path("/v1beta/models/gemini-4-neon:streamGenerateContent", "go-0", &full),
+            "/v1beta/models/go-0:streamGenerateContent"
+        );
+        assert_eq!(
+            rewrite_model_in_path(
+                "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse",
+                "go-0",
+                &full
+            ),
+            "/v1beta/models/go-7:streamGenerateContent?alt=sse"
+        );
     }
 
     #[test]

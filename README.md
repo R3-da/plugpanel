@@ -370,9 +370,12 @@ What each permanent switch edits, and the traps it handles:
   With those two variables (and Orca set to its Gemini API-key auth method)
   Go mode works there too. `plugpanel bridge` resolves the OpenCode Go key
   from the catalog (`opencode-go`) on every request, so the client only sends
-  a placeholder. Clients that list agy's built-in Gemini models (Orca's
-  Antigravity chat) send model ids such as `gemini-3.1-pro-preview`; the
-  bridge maps those to the Go model configured for Antigravity's `go` link
+  a placeholder. For ACP clients (Orca's Antigravity chat), the `agy` shim
+  proxies ACP in Go mode: it advertises the catalog's Go models with their
+  names instead of agy's built-in Gemini list, translates a picked Go model
+  into one of agy's built-in carrier model families, and the bridge maps the
+  carrier back to that Go model. Built-in Gemini model ids from other clients
+  (e.g. `gemini-3.1-pro-preview`) are still mapped to the configured Go model
   (`plugpanel model antigravity go <slug>`), while real Go model ids pass
   through. `--port`, `--target` and `--credential` override the defaults.
   With `--wrap`, `agy` as well as `antigravity` is wrapped.

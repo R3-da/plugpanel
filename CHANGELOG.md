@@ -24,10 +24,12 @@ plugpanel writes may change between minor versions.
   `127.0.0.1:48721` for clients that call `agy` directly (Orca's Antigravity
   chat, the IDE): it resolves the `opencode-go` credential itself and only
   needs `GOOGLE_GEMINI_BASE_URL` and a placeholder `GEMINI_API_KEY` from the
-  client. The bridge maps built-in Gemini model ids (Orca's Antigravity chat
-  lists only agy's built-in Gemini models, so its default is
-  `gemini-3.1-pro-preview`) to Antigravity's configured Go model; catalog Go
-  model ids pass through. `--wrap` now also wraps `agy`.
+  client. The bridge maps built-in Gemini model ids to Antigravity's
+  configured Go model; catalog Go model ids pass through. In Go mode the `agy`
+  shim also proxies ACP: Orca's Antigravity chat picker shows the catalog's
+  Go model names instead of agy's built-in Gemini models, and picking a Go
+  model selects a carrier model in agy that the bridge maps back to the
+  picked Go model. `--wrap` now also wraps `agy`.
 - **Model lists now come from the provider.** `plugpanel models` asks each
   provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and

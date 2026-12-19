@@ -555,6 +555,16 @@ fn cmd_run(global: &Global, tool: &str, rest: &[String], print: bool) -> Result<
         println!("{}", crate::files::to_json_indent(&report, 2));
         return Ok(0);
     }
+    if launch.keep_alive
+        && tool.name == "antigravity"
+        && passthrough.first().map(String::as_str) == Some("acp")
+    {
+        // ACP model discovery only knows agy's built-in Gemini models; proxy
+        // it so Go mode shows and selects the catalog's Go models.
+        let choices = tools::antigravity_go_choices(&catalog);
+        let default = tools::antigravity_go_default(&catalog).unwrap_or_default();
+        return crate::antigravity_acp::run(&launch.argv, &launch.env, choices, default);
+    }
     let mut command = Command::new(&launch.argv[0]);
     command.args(&launch.argv[1..]).env_clear().envs(&launch.env);
     if launch.keep_alive {

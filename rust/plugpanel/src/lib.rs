@@ -4,6 +4,7 @@
 //! the catalog, key lookup, the per-harness adapters, shims and the routing
 //! page's server.
 
+pub mod antigravity_acp;
 pub mod catalog;
 pub mod cli;
 pub mod credentials;
