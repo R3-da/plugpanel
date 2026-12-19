@@ -1,12 +1,18 @@
-//! ACP model proxy for Antigravity in OpenCode Go mode.
+//! ACP proxy for Antigravity in OpenCode Go mode.
 //!
 //! `agy acp` only advertises and accepts its built-in Gemini models, even
-//! when `settings.json` defines custom models. Orca's Antigravity chat picks
-//! its model from ACP discovery, so in Go mode plugpanel sits between the
-//! client and agy: it presents the catalog's OpenCode Go models, translates a
-//! picked Go model into one of agy's built-in "carrier" model families, and
-//! `gemini_bridge` maps that carrier back to the picked Go model (by its index
-//! in the same catalog list).
+//! when `settings.json` defines custom models, and in Gemini API-key mode it
+//! does not offer the `auto` permission mode Orca calls "Approve for me". In
+//! Go mode plugpanel sits between the client and agy:
+//!
+//! - `session/new`/`load`/`resume` present the catalog's OpenCode Go models
+//!   with their labels, and translate a picked Go model into one of agy's
+//!   built-in "carrier" model families; `gemini_bridge` maps that carrier back
+//!   to the picked Go model by its index in the same catalog list.
+//! - The mode picker gains an `auto` option ("Approve for me"); choosing it
+//!   switches agy to `accept-edits` and the proxy answers agy's remaining
+//!   permission requests with the allow option itself, so no approval prompts
+//!   appear.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -56,12 +62,14 @@ struct Pending {
     method: String,
     session: Option<String>,
     model: Option<String>,
+    permission_mode: Option<String>,
 }
 
 struct State {
     choices: Vec<Choice>,
     default: String,
     selected: HashMap<String, String>,
+    permission_modes: HashMap<String, String>,
     pending: HashMap<String, Pending>,
 }
 
@@ -90,12 +98,36 @@ impl State {
         carrier_for(index)
     }
 
-    fn strip_model_options(&self, options: &mut Vec<Value>) {
+    /// Keep only non-model config options, then add the `auto` permission
+    /// choice to the mode select and report it as current when the client
+    /// picked it (agy itself was switched to `accept-edits`).
+    fn rewrite_config_options(&self, options: &mut Vec<Value>, session: Option<&str>) {
         options.retain(|option| {
             let id = option.get("id").and_then(Value::as_str).unwrap_or("");
             let category = option.get("category").and_then(Value::as_str).unwrap_or("");
             id != "model" && id != "thought_level" && category != "model" && category != "thought_level"
         });
+        let permission = session.and_then(|session| self.permission_modes.get(session)).map(String::as_str);
+        for option in options.iter_mut() {
+            let Some(object) = option.as_object_mut() else { continue };
+            let id = object.get("id").and_then(Value::as_str).unwrap_or("");
+            let category = object.get("category").and_then(Value::as_str).unwrap_or("");
+            if id != "mode" && category != "mode" {
+                continue;
+            }
+            if let Some(list) = object.get_mut("options").and_then(Value::as_array_mut) {
+                if !list.iter().any(|item| item.get("value").and_then(Value::as_str) == Some("auto")) {
+                    list.push(json!({
+                        "value": "auto",
+                        "name": "Approve for me",
+                        "description": "Reviews approval requests for you",
+                    }));
+                }
+            }
+            if permission == Some("auto") {
+                object.insert("currentValue".into(), Value::String("auto".into()));
+            }
+        }
     }
 
     fn rewrite_session_result(&self, session: &str, result: &mut Value) {
@@ -110,7 +142,21 @@ impl State {
             models.insert("currentModelId".into(), Value::String(selected));
         }
         if let Some(options) = result.get_mut("configOptions").and_then(Value::as_array_mut) {
-            self.strip_model_options(options);
+            self.rewrite_config_options(options, Some(session));
+        }
+        if let Some(modes) = result.get_mut("modes").and_then(Value::as_object_mut) {
+            if let Some(available) = modes.get_mut("availableModes").and_then(Value::as_array_mut) {
+                if !available.iter().any(|mode| mode.get("id").and_then(Value::as_str) == Some("auto")) {
+                    available.push(json!({
+                        "id": "auto",
+                        "name": "Approve for me",
+                        "description": "Reviews approval requests for you",
+                    }));
+                }
+            }
+            if self.permission_modes.get(session).map(String::as_str) == Some("auto") {
+                modes.insert("currentModeId".into(), Value::String("auto".into()));
+            }
         }
     }
 }
@@ -131,7 +177,9 @@ fn rewrite_request_line(line: &str, state: &mut State) -> String {
                 let carrier = state.carrier_for_slug(&slug);
                 params.insert("modelId".into(), Value::String(carrier.to_string()));
                 if let Some(id) = id {
-                    state.pending.insert(id, Pending { method, session, model: Some(slug) });
+                    state
+                        .pending
+                        .insert(id, Pending { method, session, model: Some(slug), permission_mode: None });
                 }
                 changed = true;
             }
@@ -143,13 +191,43 @@ fn rewrite_request_line(line: &str, state: &mut State) -> String {
                 let carrier = state.carrier_for_slug(&slug);
                 params.insert("value".into(), Value::String(carrier.to_string()));
                 if let Some(id) = id {
-                    state.pending.insert(id, Pending { method, session, model: Some(slug) });
+                    state
+                        .pending
+                        .insert(id, Pending { method, session, model: Some(slug), permission_mode: None });
                 }
                 changed = true;
             }
+        } else if method == "session/set_config_option"
+            && params.get("configId").and_then(Value::as_str) == Some("mode")
+        {
+            if let Some(mode) = params.get("value").and_then(Value::as_str).map(String::from) {
+                if mode == "auto" {
+                    params.insert("value".into(), Value::String("accept-edits".into()));
+                    changed = true;
+                }
+                if let Some(id) = id {
+                    state
+                        .pending
+                        .insert(id, Pending { method, session, model: None, permission_mode: Some(mode) });
+                }
+            }
+        } else if method == "session/set_mode" {
+            if let Some(mode) = params.get("modeId").and_then(Value::as_str).map(String::from) {
+                if mode == "auto" {
+                    params.insert("modeId".into(), Value::String("accept-edits".into()));
+                    changed = true;
+                }
+                if let Some(id) = id {
+                    state
+                        .pending
+                        .insert(id, Pending { method, session, model: None, permission_mode: Some(mode) });
+                }
+            }
         } else if matches!(method.as_str(), "session/new" | "session/load" | "session/resume") {
             if let Some(id) = id {
-                state.pending.insert(id, Pending { method, session: None, model: None });
+                state
+                    .pending
+                    .insert(id, Pending { method, session: None, model: None, permission_mode: None });
             }
         }
     }
@@ -167,23 +245,37 @@ fn rewrite_response_line(line: &str, state: &mut State) -> String {
     if let Some(id) = object.get("id").cloned() {
         let pending = state.pending.remove(&id.to_string());
         if let Some(result) = object.get_mut("result") {
+            let mut session = pending.as_ref().and_then(|pending| pending.session.clone());
             if let Some(pending) = &pending {
                 if matches!(pending.method.as_str(), "session/new" | "session/load" | "session/resume") {
-                    if let Some(session) = result.get("sessionId").and_then(Value::as_str).map(String::from) {
-                        state.selected.entry(session.clone()).or_insert_with(|| state.default.clone());
-                        state.rewrite_session_result(&session, result);
+                    if let Some(new_session) =
+                        result.get("sessionId").and_then(Value::as_str).map(String::from)
+                    {
+                        state.selected.entry(new_session.clone()).or_insert_with(|| state.default.clone());
+                        state.rewrite_session_result(&new_session, result);
+                        session = Some(new_session);
                         changed = true;
                     }
-                } else if let (Some(session), Some(model)) = (&pending.session, &pending.model) {
-                    if result.is_object() {
-                        state.selected.insert(session.clone(), model.clone());
+                } else if result.is_object() {
+                    if let (Some(pending_session), Some(model)) = (&pending.session, &pending.model) {
+                        state.selected.insert(pending_session.clone(), model.clone());
+                    }
+                    if let (Some(pending_session), Some(mode)) = (&pending.session, &pending.permission_mode)
+                    {
+                        state.permission_modes.insert(pending_session.clone(), mode.clone());
+                        session = Some(pending_session.clone());
+                        changed = true;
                     }
                 }
             }
+            let session =
+                session.or_else(|| result.get("sessionId").and_then(Value::as_str).map(String::from));
             if let Some(options) = result.get_mut("configOptions").and_then(Value::as_array_mut) {
+                let had_mode =
+                    options.iter().any(|option| option.get("id").and_then(Value::as_str) == Some("mode"));
                 let before = options.len();
-                state.strip_model_options(options);
-                if options.len() != before {
+                state.rewrite_config_options(options, session.as_deref());
+                if options.len() != before || had_mode {
                     changed = true;
                 }
             }
@@ -193,7 +285,7 @@ fn rewrite_response_line(line: &str, state: &mut State) -> String {
     {
         if let Some(options) = update.get_mut("configOptions").and_then(Value::as_array_mut) {
             let before = options.len();
-            state.strip_model_options(options);
+            state.rewrite_config_options(options, None);
             if options.len() != before {
                 changed = true;
             }
@@ -204,6 +296,36 @@ fn rewrite_response_line(line: &str, state: &mut State) -> String {
     } else {
         line.to_string()
     }
+}
+
+/// In Orca's "Approve for me" mode (auto), answer agy's permission requests
+/// with the allow option directly instead of asking the client. Returns the
+/// JSON-RPC reply line to send to agy when the request should be auto-approved.
+fn auto_approve_permission(line: &str, state: &State) -> Option<String> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    if value.get("method").and_then(Value::as_str) != Some("session/request_permission") {
+        return None;
+    }
+    let id = value.get("id")?.clone();
+    let params = value.get("params")?;
+    let session = params.get("sessionId").and_then(Value::as_str)?;
+    if state.permission_modes.get(session).map(String::as_str) != Some("auto") {
+        return None;
+    }
+    let option = params
+        .get("options")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|option| option.get("kind").and_then(Value::as_str) == Some("allow_once"))?;
+    let option_id = option.get("optionId")?.clone();
+    Some(
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {"outcome": {"outcome": "selected", "optionId": option_id}},
+        })
+        .to_string(),
+    )
 }
 
 /// Spawn the real Antigravity ACP server and proxy its JSON-RPC over stdio,
@@ -220,6 +342,7 @@ pub fn run(argv: &[String], env: &Env, models: Vec<ModelOption>, default: String
     let mut child = command.spawn().map_err(|error| Error(format!("cannot run {}: {error}", argv[0])))?;
     let stdin = child.stdin.take().ok_or_else(|| Error("acp proxy: no child stdin".into()))?;
     let stdout = child.stdout.take().ok_or_else(|| Error("acp proxy: no child stdout".into()))?;
+    let stdin = Arc::new(Mutex::new(stdin));
     let choices: Vec<Choice> =
         models.into_iter().map(|option| Choice { slug: option.id, label: option.label }).collect();
     let default = if default.is_empty() {
@@ -227,36 +350,53 @@ pub fn run(argv: &[String], env: &Env, models: Vec<ModelOption>, default: String
     } else {
         default
     };
-    let state =
-        Arc::new(Mutex::new(State { choices, default, selected: HashMap::new(), pending: HashMap::new() }));
+    let state = Arc::new(Mutex::new(State {
+        choices,
+        default,
+        selected: HashMap::new(),
+        permission_modes: HashMap::new(),
+        pending: HashMap::new(),
+    }));
     let state_in = Arc::clone(&state);
+    let stdin_in = Arc::clone(&stdin);
     let _input = thread::spawn(move || {
         let stdin_handle = std::io::stdin();
         let reader = BufReader::new(stdin_handle.lock());
-        let mut writer = stdin;
         for line in reader.lines() {
             let Ok(line) = line else { break };
             let rewritten = {
                 let mut state = state_in.lock().unwrap();
                 rewrite_request_line(&line, &mut state)
             };
+            let mut writer = stdin_in.lock().unwrap();
             if writeln!(writer, "{rewritten}").and_then(|_| writer.flush()).is_err() {
                 break;
             }
         }
     });
     let state_out = Arc::clone(&state);
+    let stdin_out = Arc::clone(&stdin);
     let output = thread::spawn(move || {
         let reader = BufReader::new(stdout);
         let stdout_handle = std::io::stdout();
         let mut writer = stdout_handle.lock();
         for line in reader.lines() {
             let Ok(line) = line else { break };
-            let rewritten = {
+            let (forward, auto_reply) = {
                 let mut state = state_out.lock().unwrap();
-                rewrite_response_line(&line, &mut state)
+                match auto_approve_permission(&line, &state) {
+                    Some(reply) => (String::new(), Some(reply)),
+                    None => (rewrite_response_line(&line, &mut state), None),
+                }
             };
-            if writeln!(writer, "{rewritten}").and_then(|_| writer.flush()).is_err() {
+            if let Some(reply) = auto_reply {
+                let mut child_writer = stdin_out.lock().unwrap();
+                if writeln!(child_writer, "{reply}").and_then(|_| child_writer.flush()).is_err() {
+                    break;
+                }
+                continue;
+            }
+            if writeln!(writer, "{forward}").and_then(|_| writer.flush()).is_err() {
                 break;
             }
         }
@@ -278,6 +418,7 @@ mod tests {
             ],
             default: "deepseek-v4.1-flash".into(),
             selected: HashMap::new(),
+            permission_modes: HashMap::new(),
             pending: HashMap::new(),
         }
     }
@@ -296,7 +437,7 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}"#,
             &mut state,
         );
-        let response = r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s1","models":{"availableModels":[{"modelId":"gemini-3.1-pro-low","name":"Gemini 3.1 Pro (Low)"}],"currentModelId":"gemini-3.1-pro-low"},"configOptions":[{"id":"model","category":"model","type":"select","currentValue":"gemini-3.1-pro","options":[{"value":"gemini-3.1-pro","name":"Gemini 3.1 Pro"}]},{"id":"thought_level","category":"thought_level","type":"select","currentValue":"low","options":[]},{"id":"mode","category":"mode","type":"select","currentValue":"default","options":[]}]}}"#;
+        let response = r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s1","models":{"availableModels":[{"modelId":"gemini-3.1-pro-low","name":"Gemini 3.1 Pro (Low)"}],"currentModelId":"gemini-3.1-pro-low"},"configOptions":[{"id":"model","category":"model","type":"select","currentValue":"gemini-3.1-pro","options":[{"value":"gemini-3.1-pro","name":"Gemini 3.1 Pro"}]},{"id":"thought_level","category":"thought_level","type":"select","currentValue":"low","options":[]},{"id":"mode","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]}}"#;
         let rewritten = rewrite_response_line(response, &mut state);
         let value: Value = serde_json::from_str(&rewritten).unwrap();
         assert_eq!(
@@ -310,6 +451,7 @@ mod tests {
         let options = value["result"]["configOptions"].as_array().unwrap();
         assert_eq!(options.len(), 1);
         assert_eq!(options[0]["id"], "mode");
+        assert!(options[0]["options"].as_array().unwrap().iter().any(|option| option["value"] == "auto"));
     }
 
     #[test]
@@ -333,5 +475,50 @@ mod tests {
         assert_eq!(value["params"]["value"], carrier_for(1));
         rewrite_response_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#, &mut state);
         assert_eq!(state.selected("s1"), "kimi-k3");
+    }
+
+    #[test]
+    fn offers_auto_permission_mode_and_translates_it() {
+        let mut state = state();
+        rewrite_request_line(
+            r#"{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}"#,
+            &mut state,
+        );
+        let response = r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s1","modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"}]},"configOptions":[{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"}]}]}}"#;
+        let rewritten = rewrite_response_line(response, &mut state);
+        let value: Value = serde_json::from_str(&rewritten).unwrap();
+        assert!(value["result"]["configOptions"][0]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|option| option["value"] == "auto"));
+        assert!(value["result"]["modes"]["availableModes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|mode| mode["id"] == "auto"));
+        let request = r#"{"jsonrpc":"2.0","id":2,"method":"session/set_config_option","params":{"sessionId":"s1","configId":"mode","value":"auto"}}"#;
+        let rewritten = rewrite_request_line(request, &mut state);
+        let sent: Value = serde_json::from_str(&rewritten).unwrap();
+        assert_eq!(sent["params"]["value"], "accept-edits");
+        let response = r#"{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"mode","category":"mode","type":"select","currentValue":"accept-edits","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"}]}]}}"#;
+        let rewritten = rewrite_response_line(response, &mut state);
+        let value: Value = serde_json::from_str(&rewritten).unwrap();
+        assert_eq!(value["result"]["configOptions"][0]["currentValue"], "auto");
+        assert_eq!(state.permission_modes.get("s1").map(String::as_str), Some("auto"));
+    }
+
+    #[test]
+    fn auto_mode_approves_permission_requests_itself() {
+        let mut state = state();
+        state.permission_modes.insert("s1".into(), "auto".into());
+        let request = r#"{"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"t1"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]},"id":"1"}"#;
+        let reply = auto_approve_permission(request, &state).unwrap();
+        let value: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(value["id"], "1");
+        assert_eq!(value["result"]["outcome"]["outcome"], "selected");
+        assert_eq!(value["result"]["outcome"]["optionId"], "allow");
+        state.permission_modes.insert("s1".into(), "default".into());
+        assert!(auto_approve_permission(request, &state).is_none());
     }
 }

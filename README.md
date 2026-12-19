@@ -374,11 +374,15 @@ What each permanent switch edits, and the traps it handles:
   proxies ACP in Go mode: it advertises the catalog's Go models with their
   names instead of agy's built-in Gemini list, translates a picked Go model
   into one of agy's built-in carrier model families, and the bridge maps the
-  carrier back to that Go model. Built-in Gemini model ids from other clients
-  (e.g. `gemini-3.1-pro-preview`) are still mapped to the configured Go model
-  (`plugpanel model antigravity go <slug>`), while real Go model ids pass
-  through. `--port`, `--target` and `--credential` override the defaults.
-  With `--wrap`, `agy` as well as `antigravity` is wrapped.
+  carrier back to that Go model. In Gemini API-key mode agy does not offer
+  its `auto` permission mode, so the proxy also adds Orca's "Approve for me"
+  (`auto`) mode: choosing it switches agy to `accept-edits` and the proxy
+  answers agy's remaining permission requests with the allow option itself.
+  Built-in Gemini model ids from other clients (e.g. `gemini-3.1-pro-preview`)
+  are still mapped to the configured Go model (`plugpanel model antigravity
+  go <slug>`), while real Go model ids pass through. `--port`, `--target` and
+  `--credential` override the defaults. With `--wrap`, `agy` as well as
+  `antigravity` is wrapped.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to

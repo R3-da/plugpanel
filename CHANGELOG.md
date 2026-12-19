@@ -29,7 +29,9 @@ plugpanel writes may change between minor versions.
   shim also proxies ACP: Orca's Antigravity chat picker shows the catalog's
   Go model names instead of agy's built-in Gemini models, and picking a Go
   model selects a carrier model in agy that the bridge maps back to the
-  picked Go model. `--wrap` now also wraps `agy`.
+  picked Go model. It also offers Orca's "Approve for me" (`auto`) permission
+  mode, which agy hides in Gemini API-key mode, and auto-approves agy's
+  remaining permission requests when selected. `--wrap` now also wraps `agy`.
 - **Model lists now come from the provider.** `plugpanel models` asks each
   provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and
