@@ -116,7 +116,7 @@ impl Home {
         fs::create_dir_all(&base).unwrap();
         let root = fs::canonicalize(&base).unwrap();
         let mut home = Home { root, env: HashMap::new() };
-        for name in ["claude", "codex", "opencode", "kilo", "pi", "copilot"] {
+        for name in ["claude", "codex", "opencode", "kilo", "pi", "copilot", "antigravity"] {
             home.fake(name, "#!/bin/sh\nexit 0\n");
         }
         home.fake("hermes", HERMES_FAKE);

@@ -691,6 +691,76 @@ fn copilot_key_command_is_portable_across_homes() {
     );
 }
 
+// --- Antigravity -----------------------------------------------------------
+
+#[test]
+fn antigravity_switch_round_trip() {
+    let home = Home::new();
+    let path = home.write_json(".gemini/antigravity-cli/settings.json", json!({"showThinking": true}));
+    let out = home.ok(&["use", "antigravity", "gemini"]);
+    assert_eq!(out.trim(), format!("antigravity: gemini (Gemini 4 Neon (High), {})", path.display()));
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert_eq!(settings["showThinking"], true);
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(settings["model"], "Gemini 4 Neon (High)");
+    let status = home.status("antigravity");
+    assert_eq!(status.provider.as_deref(), Some("gemini"));
+    assert_eq!(status.detail, "Gemini 4 Neon (High)");
+
+    // A different model for that link applies at once; settings keys we do
+    // not own stay put.
+    home.ok(&["model", "antigravity", "gemini", "Gemini 4 Carbon (High)"]);
+    assert_eq!(home.read_json(".gemini/antigravity-cli/settings.json")["model"], "Gemini 4 Carbon (High)");
+
+    // Back to the signed-in Google account: modelProvider is removed.
+    home.ok(&["use", "agy", "sub"]);
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert!(settings.get("modelProvider").is_none());
+    assert_eq!(settings["model"], "Gemini Helium (High)");
+    assert_eq!(settings["showThinking"], true);
+    let status = home.status("antigravity");
+    assert_eq!(status.provider.as_deref(), Some("google"));
+    assert_eq!(status.detail, "Gemini Helium (High)");
+}
+
+#[test]
+fn antigravity_one_shot_overrides_settings_and_injects_key() {
+    let home = Home::new();
+    home.write_json(".gemini/antigravity-cli/settings.json", json!({"modelProvider": "gemini"}));
+    // No key: a gemini one-shot refuses before launching.
+    contains(
+        &home.fails(&["run", "--print", "antigravity", "gemini", "-p", "hi"]),
+        "no key found for credential 'gemini'",
+    );
+    // A saved key is injected into the launch; the settings file is untouched.
+    home.ok_with(&["key", "set", "gemini"], &[], Some("gem-key-1234\n"));
+    let launch = home.launch(&["antigravity", "gemini", "-p", "hi"]);
+    assert_eq!(
+        args_after_bin(&launch),
+        ["--settings", "{\"modelProvider\":\"gemini\"}", "--model", "Gemini 4 Neon (High)", "-p", "hi",]
+    );
+    assert_eq!(launch.env.get("GEMINI_API_KEY").map(String::as_str), Some("gem-key-1234"));
+    // A google one-shot forces sign-in even over an API-key settings file.
+    let launch = home.launch(&["antigravity", "sub", "-p", "hi"]);
+    assert_eq!(
+        args_after_bin(&launch),
+        ["--settings", "{\"modelProvider\":\"\"}", "--model", "Gemini Helium (High)", "-p", "hi",]
+    );
+    assert!(!launch.env.contains_key("GEMINI_API_KEY"));
+    assert_eq!(home.read_json(".gemini/antigravity-cli/settings.json")["modelProvider"], "gemini");
+}
+
+#[test]
+fn antigravity_lists_models_for_each_mode() {
+    let home = Home::new();
+    let gemini = home.ok(&["models", "antigravity", "gemini", "--catalog"]);
+    contains(&gemini, "25 models");
+    contains(&gemini, "Gemini 4 Neon (High)");
+    let google = home.ok(&["models", "antigravity", "google", "--catalog"]);
+    contains(&google, "Gemini Helium (High)");
+    contains(&google, "Orchestrator (Neon)");
+}
+
 // --- shared behaviour ------------------------------------------------------
 
 #[test]

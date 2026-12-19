@@ -30,10 +30,11 @@ pub enum Kind {
     Pi,
     Hermes,
     Copilot,
+    Antigravity,
 }
 
 /// Every adapter, in display order.
-pub const ADAPTERS: [(&str, Kind); 7] = [
+pub const ADAPTERS: [(&str, Kind); 8] = [
     ("claude", Kind::Claude),
     ("codex", Kind::Codex),
     ("opencode", Kind::OpenCode),
@@ -41,9 +42,10 @@ pub const ADAPTERS: [(&str, Kind); 7] = [
     ("pi", Kind::Pi),
     ("hermes", Kind::Hermes),
     ("copilot", Kind::Copilot),
+    ("antigravity", Kind::Antigravity),
 ];
 
-pub const TOOL_ALIASES: [(&str, &str); 10] = [
+pub const TOOL_ALIASES: [(&str, &str); 11] = [
     ("cc", "claude"),
     ("claude-code", "claude"),
     ("cx", "codex"),
@@ -54,6 +56,7 @@ pub const TOOL_ALIASES: [(&str, &str); 10] = [
     ("cp", "copilot"),
     ("gh-copilot", "copilot"),
     ("github-copilot", "copilot"),
+    ("agy", "antigravity"),
 ];
 
 pub fn canonical_name(name: &str) -> &str {
@@ -323,6 +326,7 @@ impl<'a> Tool<'a> {
             Kind::Pi => env_dir("PI_CODING_AGENT_DIR", "~/.pi/agent").join("settings.json"),
             Kind::Hermes => env_dir("HERMES_HOME", "~/.hermes").join("config.yaml"),
             Kind::Copilot => self.copilot_home().join("settings.json"),
+            Kind::Antigravity => expand("~/.gemini/antigravity-cli/settings.json"),
         }
     }
 
@@ -396,6 +400,7 @@ impl<'a> Tool<'a> {
             Kind::Pi => self.pi_set(provider),
             Kind::Hermes => self.hermes_set(provider),
             Kind::Copilot => self.copilot_set(provider),
+            Kind::Antigravity => self.antigravity_set(provider),
         }
     }
 
@@ -407,6 +412,7 @@ impl<'a> Tool<'a> {
             Kind::Pi => self.pi_status(),
             Kind::Hermes => self.hermes_status(),
             Kind::Copilot => self.copilot_status(),
+            Kind::Antigravity => self.antigravity_status(),
         }
     }
 
@@ -453,6 +459,7 @@ impl<'a> Tool<'a> {
                 Ok(vec!["--provider".into(), target, "-m".into(), model])
             }
             Kind::Copilot => self.copilot_launch_args(provider, env),
+            Kind::Antigravity => self.antigravity_launch_args(provider),
         }
     }
 
@@ -1176,6 +1183,72 @@ impl<'a> Tool<'a> {
             env.insert("COPILOT_PROVIDERS_CONFIG".into(), path_str(&path));
         }
         Ok(vec!["--model".into(), self.copilot_model(provider)?])
+    }
+    // -- Antigravity -----------------------------------------------------------
+
+    /// Antigravity reads `~/.gemini/antigravity-cli/settings.json`. A switch
+    /// only sets the two keys that choose the provider and model: an empty
+    /// `modelProvider` means the signed-in Google account, `"gemini"` means a
+    /// Gemini API key in `GEMINI_API_KEY`. `model` is written as the label
+    /// `antigravity models` prints (identifiers do not resolve there).
+    fn antigravity_set(&self, provider: &str) -> Result<String> {
+        let path = self.config_path();
+        let mut settings = read_json(&path, false)?;
+        let spec = self.provider_spec(provider)?;
+        match str_of(spec, "model_provider") {
+            Some(value) if !value.is_empty() => {
+                settings.insert("modelProvider".into(), Value::String(value.to_string()));
+            }
+            _ => {
+                settings.shift_remove("modelProvider");
+            }
+        }
+        match str_of(spec, "model").filter(|m| !m.is_empty()) {
+            Some(model) => {
+                settings.insert("model".into(), Value::String(model.to_string()));
+            }
+            None => {
+                settings.shift_remove("model");
+            }
+        }
+        write_json(&path, &settings)?;
+        Ok(format!(
+            "antigravity: {provider} ({}, {})",
+            str_of(spec, "model").unwrap_or("tool default"),
+            path.display()
+        ))
+    }
+
+    fn antigravity_status(&self) -> Result<Status> {
+        let settings = read_json(&self.config_path(), false)?;
+        // Only `"gemini"` selects the API key backend; anything else (or no
+        // modelProvider) signs in with the Google account.
+        let model_provider = if str_of(&settings, "modelProvider") == Some("gemini") { "gemini" } else { "" };
+        let detail = str_of(&settings, "model")
+            .filter(|m| !m.is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| "tool default".into());
+        for (name, spec) in self.catalog.tool_providers(self.name)? {
+            let expected = spec.get("model_provider").and_then(Value::as_str).unwrap_or("");
+            if expected == model_provider {
+                return Ok(Status::new(Some(name), detail));
+            }
+        }
+        Ok(Status::new(None, detail))
+    }
+
+    /// One-shots never touch settings.json: `--settings` overrides the two
+    /// keys for this session (`""` forces sign-in over an API-key file) and
+    /// `--model` picks the model; the key travels in `GEMINI_API_KEY`.
+    fn antigravity_launch_args(&self, provider: &str) -> Result<Vec<String>> {
+        let spec = self.provider_spec(provider)?;
+        let model_provider = spec.get("model_provider").and_then(Value::as_str).unwrap_or("");
+        let mut args = vec!["--settings".to_string(), json!({"modelProvider": model_provider}).to_string()];
+        if let Some(model) = str_of(spec, "model").filter(|m| !m.is_empty()) {
+            args.push("--model".into());
+            args.push(model.to_string());
+        }
+        Ok(args)
     }
 }
 

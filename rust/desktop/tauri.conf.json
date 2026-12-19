@@ -18,7 +18,7 @@
     "targets": ["app", "deb"],
     "category": "DeveloperTool",
     "shortDescription": "Switch coding-agent harnesses between providers",
-    "longDescription": "A menu bar switch for Claude Code, Codex, OpenCode, Kilo, Pi, Hermes and GitHub Copilot CLI, plus plugpanel's drag-to-link routing page.",
+    "longDescription": "A menu bar switch for Claude Code, Codex, OpenCode, Kilo, Pi, Hermes, GitHub Copilot CLI and Antigravity, plus plugpanel's drag-to-link routing page.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

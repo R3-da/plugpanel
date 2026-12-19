@@ -215,6 +215,7 @@ fn tool_aliases() {
         ("k", "kilo"),
         ("h", "hermes"),
         ("cp", "copilot"),
+        ("agy", "antigravity"),
     ] {
         assert!(home.ok(&["use", alias, "sub"]).starts_with(&format!("{name}: ")), "{alias}");
     }
@@ -449,9 +450,9 @@ fn status_table() {
     let out = home.ok(&["status"]);
     let lines: Vec<&str> = out.lines().collect();
     let names: Vec<&str> = lines.iter().map(|l| l.split_whitespace().next().unwrap()).collect();
-    assert_eq!(names, ["claude", "codex", "opencode", "kilo", "pi", "hermes", "copilot"]);
-    assert!(lines.contains(&"hermes    -            not installed"), "{out}");
-    assert_eq!(lines[0], "claude    anthropic    default models");
+    assert_eq!(names, ["claude", "codex", "opencode", "kilo", "pi", "hermes", "copilot", "antigravity"]);
+    assert!(lines.contains(&"hermes       -            not installed"), "{out}");
+    assert_eq!(lines[0], "claude       anthropic    default models");
 }
 
 #[test]
@@ -514,6 +515,11 @@ fn install_and_uninstall_shims() {
         "claude",
         "codex",
         "opencode",
+        "aguse",
+        "antigravity",
+        "antigravity-google",
+        "antigravity-gemini",
+        "antigravity-sub",
     ] {
         assert!(names.contains(&name.to_string()), "missing shim {name}");
     }

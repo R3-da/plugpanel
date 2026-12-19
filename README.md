@@ -43,8 +43,9 @@ $ kilo-or             # one Kilo session on OpenRouter; config untouched
 ```
 
 Supported harnesses: **Claude Code**, **Codex** (CLI, TUI and the ChatGPT
-desktop app), **OpenCode**, **Kilo**, **Pi**, **Hermes** and **GitHub Copilot CLI**. One small
-native binary (Rust), no runtime dependencies.
+desktop app), **OpenCode**, **Kilo**, **Pi**, **Hermes**, **GitHub Copilot CLI**
+and **Antigravity** (`antigravity` / `agy`). One small native binary (Rust), no
+runtime dependencies.
 
 ## Why
 
@@ -130,9 +131,9 @@ plugpanel uninstall-shims [--dir D]
 ```
 
 Tools: `claude` (`cc`), `codex` (`cx`), `opencode` (`oc`), `kilo` (`k`), `pi`, `hermes` (`h`),
-`copilot` (`cp`).
+`copilot` (`cp`), `antigravity` (`agy`).
 Providers: `anthropic`, `openai`, `github` (`copilot`), `go` (`opencode-go`),
-`openrouter` (`or`).
+`openrouter` (`or`), `google` (`google-account`), `gemini` (`gemini-api`).
 `sub` / `subscription` always means the tool's own subscription.
 
 ### Models per link
@@ -185,7 +186,7 @@ example `opencode-go/{slug}`).
 
 | Shim | Runs |
 | --- | --- |
-| `ccuse`, `cxuse`, `ocuse`, `kuse`, `piuse`, `huse`, `cpuse` | `plugpanel use <tool> "$@"` |
+| `ccuse`, `cxuse`, `ocuse`, `kuse`, `piuse`, `huse`, `cpuse`, `aguse` | `plugpanel use <tool> "$@"` |
 | `<tool>-<provider>`, e.g. `claude-go`, `codex-or`, `kilo-openai` | `plugpanel run <tool> <provider> -- "$@"` |
 | with `--wrap`: `claude`, `codex`, … | `plugpanel run <tool> default -- "$@"` |
 
@@ -334,6 +335,18 @@ What each permanent switch edits, and the traps it handles:
   plugins and unrelated settings are preserved. OpenCode Go requires Hermes
   0.21.5 or newer, the first release that sends the `x-opencode-session`
   header.
+- **Antigravity**. Edits `settings.json` (`~/.gemini/antigravity-cli`):
+  `modelProvider` is `"gemini"` for the Gemini API (key in `GEMINI_API_KEY`,
+  saved with `plugpanel key set gemini` or read from the catalog's
+  `credentials.gemini`) and removed for the signed-in Google account. `model`
+  is written as the label `antigravity models` prints; identifiers do not
+  resolve in the file. One-shots pass `--settings '{"modelProvider":...}'` and
+  `--model` instead of editing it, with the key in the environment, so a
+  one-shot `google` overrides an API-key file and vice versa. Other settings
+  keys are left alone, `plugpanel login antigravity` runs `antigravity login`
+  (status: `antigravity login --status`), and `plugpanel models antigravity
+  gemini` lists the 25 API-key models with their effort levels while
+  `... google` adds Gemini Helium and the Orchestrator rows.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to

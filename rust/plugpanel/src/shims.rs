@@ -10,7 +10,7 @@ use crate::tools::{is_adapter, self_command};
 use crate::util::{is_shim, shell_join, SHIM_MARKER};
 use crate::{bail, Error, Result};
 
-pub const DEFAULT_SWITCH: [(&str, &str); 7] = [
+pub const DEFAULT_SWITCH: [(&str, &str); 8] = [
     ("claude", "ccuse"),
     ("codex", "cxuse"),
     ("opencode", "ocuse"),
@@ -18,6 +18,7 @@ pub const DEFAULT_SWITCH: [(&str, &str); 7] = [
     ("pi", "piuse"),
     ("hermes", "huse"),
     ("copilot", "cpuse"),
+    ("antigravity", "aguse"),
 ];
 
 pub fn default_switch(tool: &str) -> Option<&'static str> {

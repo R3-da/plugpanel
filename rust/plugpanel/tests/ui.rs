@@ -23,7 +23,7 @@ fn state_describes_harnesses_and_providers() {
 
     let ids: Vec<&str> =
         state["tools"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["claude", "codex", "opencode", "kilo", "pi", "hermes", "copilot"]);
+    assert_eq!(ids, ["claude", "codex", "opencode", "kilo", "pi", "hermes", "copilot", "antigravity"]);
     assert_eq!(tool(&state, "kilo")["installed"], false);
     let claude = tool(&state, "claude");
     assert_eq!(claude["installed"], true);

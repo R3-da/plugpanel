@@ -64,6 +64,83 @@ models = [
   { slug = "minimax/minimax-m3", name = "MiniMax M3" },
 ]
 
+
+[providers.google]
+label = "Google account"
+description = "Antigravity's own Google sign-in"
+aliases = ["google-account"]
+# One-shot names antigravity-google and antigravity-sub.
+shim_names = ["google", "sub"]
+# Labels `antigravity models` prints (settings.json's `model` is a label,
+# not an identifier). Orchestrator rows exist on plans that offer them.
+models = [
+  "Gemini Helium (High)",
+  "Gemini Helium (XHigh)",
+  "Gemini Helium (Medium)",
+  "Gemini Helium (Low)",
+  "Orchestrator (Neon)",
+  "Orchestrator (Carbon)",
+  "Gemini 4 Neon (High)",
+  "Gemini 4 Neon (XHigh)",
+  "Gemini 4 Neon (Medium)",
+  "Gemini 4 Neon (Low)",
+  "Gemini 4 Carbon (High)",
+  "Gemini 4 Carbon (Medium)",
+  "Gemini 4 Carbon (Low)",
+  "Gemini 4 Hydrogen (High)",
+  "Gemini 4 Hydrogen (XHigh)",
+  "Gemini 4 Hydrogen (Medium)",
+  "Gemini 4 Hydrogen (Low)",
+  "Gemini 4 Argon (High)",
+  "Gemini 4 Argon (Medium)",
+  "Gemini 4 Argon (Low)",
+  "Gemini 3.8 Flash (High)",
+  "Gemini 3.8 Flash (Medium)",
+  "Gemini 3.8 Flash (Low)",
+  "Gemini 3.7 Flash (High)",
+  "Gemini 3.7 Flash (Medium)",
+  "Gemini 3.7 Flash (Low)",
+  "Gemini 3.6 Flash (High)",
+  "Gemini 3.6 Flash (Medium)",
+  "Gemini 3.6 Flash (Low)",
+  "Gemini 3.1 Pro (High)",
+  "Gemini 3.1 Pro (Low)",
+]
+
+[providers.gemini]
+label = "Gemini API"
+description = "Gemini API key, in GEMINI_API_KEY"
+aliases = ["gemini-api"]
+credential = "gemini"
+# What `antigravity models` lists in Gemini API key mode.
+models = [
+  "Gemini 4 Neon (High)",
+  "Gemini 4 Neon (XHigh)",
+  "Gemini 4 Neon (Medium)",
+  "Gemini 4 Neon (Low)",
+  "Gemini 4 Carbon (High)",
+  "Gemini 4 Carbon (Medium)",
+  "Gemini 4 Carbon (Low)",
+  "Gemini 4 Hydrogen (High)",
+  "Gemini 4 Hydrogen (XHigh)",
+  "Gemini 4 Hydrogen (Medium)",
+  "Gemini 4 Hydrogen (Low)",
+  "Gemini 4 Argon (High)",
+  "Gemini 4 Argon (Medium)",
+  "Gemini 4 Argon (Low)",
+  "Gemini 3.8 Flash (High)",
+  "Gemini 3.8 Flash (Medium)",
+  "Gemini 3.8 Flash (Low)",
+  "Gemini 3.7 Flash (High)",
+  "Gemini 3.7 Flash (Medium)",
+  "Gemini 3.7 Flash (Low)",
+  "Gemini 3.6 Flash (High)",
+  "Gemini 3.6 Flash (Medium)",
+  "Gemini 3.6 Flash (Low)",
+  "Gemini 3.1 Pro (High)",
+  "Gemini 3.1 Pro (Low)",
+]
+
 # ---------------------------------------------------------------------------
 # Credentials: where keys come from. The first source that yields a value
 # wins. Keys are only ever injected into a process environment or printed by
@@ -94,6 +171,9 @@ sources = [
   { env = "OPENROUTER_API_KEY" },
   { opencode_auth = "openrouter" },
 ]
+
+[credentials.gemini]
+sources = [{ env = "GEMINI_API_KEY" }]
 
 # ---------------------------------------------------------------------------
 # Claude Code: `plugpanel use claude <provider>` rewrites the `env` block of
@@ -328,3 +408,27 @@ name = "openrouter"
 type = "openai"
 baseUrl = "https://openrouter.ai/api/v1"
 wireApi = "completions"
+
+# ---------------------------------------------------------------------------
+# Antigravity: `plugpanel use antigravity <provider>` edits
+# ~/.gemini/antigravity-cli/settings.json. `modelProvider: "gemini"` sends
+# requests to the Gemini API with GEMINI_API_KEY; removing it reverts to the
+# signed-in Google account. `model` is the label `antigravity models` prints.
+# One-shots pass --settings and --model instead of touching the file.
+# ---------------------------------------------------------------------------
+
+[tools.antigravity]
+label = "Antigravity"
+binary = "antigravity"
+subscription = "google"
+login = ["login"]
+login_status = ["login", "--status"]
+
+[tools.antigravity.providers.google]
+model_provider = ""
+model = "Gemini Helium (High)"
+
+[tools.antigravity.providers.gemini]
+model_provider = "gemini"
+model = "Gemini 4 Neon (High)"
+key_env = ["GEMINI_API_KEY"]

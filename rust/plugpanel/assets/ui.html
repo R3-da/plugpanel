@@ -24,6 +24,8 @@
   --c-openai: #0e9f6e;
   --c-go: #2563eb;
   --c-openrouter: #7c3aed;
+  --c-google: #f59e0b;
+  --c-gemini: #0891b2;
   --c-other: #6b6862;
   color-scheme: light;
 }
@@ -46,6 +48,8 @@
     --c-openai: #34d399;
     --c-go: #60a5fa;
     --c-openrouter: #a78bfa;
+    --c-google: #fbbf24;
+    --c-gemini: #22d3ee;
     --c-other: #9c988f;
     color-scheme: dark;
   }
@@ -337,7 +341,7 @@ let drag = null;       // {tool, x, y, moved, pointerId}
 let pending = null;    // {tool, provider}
 
 const color = (provider) => {
-  const known = ["anthropic", "openai", "go", "openrouter"];
+  const known = ["anthropic", "openai", "go", "openrouter", "google", "gemini"];
   return `var(--c-${known.includes(provider) ? provider : "other"})`;
 };
 const providerById = (id) => state.providers.find((p) => p.id === id);
