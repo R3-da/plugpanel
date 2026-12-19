@@ -354,11 +354,13 @@ What each permanent switch edits, and the traps it handles:
   a `model` turn), and streams answers back untouched. `GOOGLE_GEMINI_BASE_URL`
   points at the bridge, `GEMINI_API_KEY` carries the Go key (credential
   `opencode-go`), and `--settings` supplies Go's models as Antigravity custom
-  models so `--model <slug>` works. The switch writes `customModelsConfig`
-  entries (keeping yours) and leaves `model` out, because Antigravity cannot
-  resolve custom-model labels from that key. Because the bridge runs inside
-  plugpanel, Go mode works through the `antigravity` wrapper and one-shots,
-  not raw `agy` or the Antigravity IDE.
+  models so `--model <slug>` works. Go mode is kept in plugpanel's own state
+  file (`~/.config/plugpanel/antigravity.state`): `settings.json` stays on the
+  signed-in Google account, so raw `agy`, the Antigravity IDE and Orca's
+  Antigravity chat keep working. Go mode therefore works through the
+  `antigravity` wrapper and `antigravity-go` only. An older plugpanel wrote
+  Go's custom models and `modelProvider` into `settings.json`; the next
+  `aguse go` or any other Antigravity switch cleans them back out.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to

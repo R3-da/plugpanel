@@ -1208,42 +1208,58 @@ impl<'a> Tool<'a> {
     // -- Antigravity -----------------------------------------------------------
 
     /// Antigravity reads `~/.gemini/antigravity-cli/settings.json`. A switch
-    /// sets the two keys that choose the provider and model: an empty
+    /// sets the keys that choose the provider and model: an empty
     /// `modelProvider` means the signed-in Google account, `"gemini"` means a
     /// Gemini API key in `GEMINI_API_KEY`. `model` is written as the label
     /// `antigravity models` prints (identifiers do not resolve there).
     ///
-    /// OpenCode Go is reached through its Gemini-compatible endpoint: Go's
-    /// models are added to `customModelsConfig.customModels` and the local
-    /// bridge (`gemini_bridge`) adds the session header Go requires.
+    /// OpenCode Go is different: Go serves its models on a Gemini-compatible
+    /// endpoint that needs a bridge plugpanel starts per launch, so Go mode is
+    /// kept in plugpanel's own state file and settings.json is left on the
+    /// Google account. That keeps raw `agy` and Orca's Antigravity chat working
+    /// while the `antigravity` wrapper / `antigravity-go` use Go.
+    fn antigravity_state_path(&self) -> PathBuf {
+        crate::util::config_dir().join("antigravity.state")
+    }
+
+    fn antigravity_state(&self) -> Option<String> {
+        let text = crate::files::read_text(&self.antigravity_state_path()).ok()?;
+        let text = text.trim().to_string();
+        (!text.is_empty() && self.catalog.tool_providers(self.name).ok()?.contains_key(&text)).then_some(text)
+    }
+
     fn antigravity_set(&self, provider: &str) -> Result<String> {
         let path = self.config_path();
-        let mut settings = read_json(&path, false)?;
         let spec = self.provider_spec(provider)?;
         let uses_go = truthy(spec.get("go_bridge"));
-        let go_slugs = self.antigravity_go_slugs();
-
-        // customModelsConfig holds our Go entries plus any custom models the
-        // user keeps for their own endpoints.
-        let mut custom_config = object(settings.get("customModelsConfig"));
-        let mut custom_models = object(custom_config.get("customModels"));
-        custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
+        let state_path = self.antigravity_state_path();
         if uses_go {
-            for (key, value) in self.antigravity_go_models() {
-                custom_models.insert(key, value);
+            // Go is a plugpanel launch mode: settings.json stays as the user
+            // has it (Google account), except for cleaning entries an older
+            // plugpanel wrote for Go.
+            let mut settings = read_json(&path, false)?;
+            let go_slugs = self.antigravity_go_slugs();
+            let removed = Self::antigravity_strip_go_models(&mut settings, &go_slugs);
+            let legacy = removed && str_of(&settings, "modelProvider") == Some("gemini");
+            if legacy {
+                settings.shift_remove("modelProvider");
+                settings.shift_remove("model");
             }
+            if removed || legacy {
+                write_json(&path, &settings)?;
+            }
+            crate::files::atomic_write(&state_path, "go\n")?;
+            return Ok(format!(
+                "antigravity: go ({}, {})",
+                str_of(spec, "model").unwrap_or("tool default"),
+                state_path.display()
+            ));
         }
-        if custom_models.is_empty() {
-            custom_config.shift_remove("customModels");
-        } else {
-            custom_config.insert("customModels".into(), Value::Object(custom_models));
-        }
-        if custom_config.is_empty() {
-            settings.shift_remove("customModelsConfig");
-        } else {
-            settings.insert("customModelsConfig".into(), Value::Object(custom_config));
-        }
-
+        // Any other provider leaves Go mode and writes settings.json as usual.
+        let _ = std::fs::remove_file(&state_path);
+        let mut settings = read_json(&path, false)?;
+        let go_slugs = self.antigravity_go_slugs();
+        Self::antigravity_strip_go_models(&mut settings, &go_slugs);
         match str_of(spec, "model_provider") {
             Some(value) if !value.is_empty() => {
                 settings.insert("modelProvider".into(), Value::String(value.to_string()));
@@ -1252,19 +1268,12 @@ impl<'a> Tool<'a> {
                 settings.shift_remove("modelProvider");
             }
         }
-        // Antigravity cannot resolve custom-model labels from settings `model`
-        // (it fails at startup), so Go mode leaves it out and the bridge
-        // launch passes `--model` instead.
-        if uses_go {
-            settings.shift_remove("model");
-        } else {
-            match str_of(spec, "model").filter(|model| !model.is_empty()) {
-                Some(model) => {
-                    settings.insert("model".into(), Value::String(model.to_string()));
-                }
-                None => {
-                    settings.shift_remove("model");
-                }
+        match str_of(spec, "model").filter(|model| !model.is_empty()) {
+            Some(model) => {
+                settings.insert("model".into(), Value::String(model.to_string()));
+            }
+            None => {
+                settings.shift_remove("model");
             }
         }
         write_json(&path, &settings)?;
@@ -1276,16 +1285,8 @@ impl<'a> Tool<'a> {
     }
 
     fn antigravity_status(&self) -> Result<Status> {
-        let settings = read_json(&self.config_path(), false)?;
-        let detail = str_of(&settings, "model")
-            .filter(|model| !model.is_empty())
-            .map(String::from)
-            .unwrap_or_else(|| "tool default".into());
-        let model_provider = str_of(&settings, "modelProvider").unwrap_or("");
-        if model_provider == "gemini" {
-            let go_slugs = self.antigravity_go_slugs();
-            let custom = object(object(settings.get("customModelsConfig")).get("customModels"));
-            if custom.iter().any(|(key, value)| Self::antigravity_go_entry(key, value, &go_slugs)) {
+        if let Some(provider) = self.antigravity_state() {
+            if provider == "go" {
                 let model = self
                     .provider_spec("go")
                     .ok()
@@ -1295,9 +1296,49 @@ impl<'a> Tool<'a> {
                     .unwrap_or_else(|| "tool default".into());
                 return Ok(Status::new(Some("go"), model));
             }
+            return Ok(Status::new(Some(provider.as_str()), "tool default"));
+        }
+        let settings = read_json(&self.config_path(), false)?;
+        let detail = str_of(&settings, "model")
+            .filter(|model| !model.is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| "tool default".into());
+        let model_provider = str_of(&settings, "modelProvider").unwrap_or("");
+        if model_provider == "gemini" {
+            // Older plugpanel wrote Go's state into settings.json; report it
+            // as Go until the next switch cleans it up.
+            let go_slugs = self.antigravity_go_slugs();
+            let custom = object(object(settings.get("customModelsConfig")).get("customModels"));
+            if custom.iter().any(|(key, value)| Self::antigravity_go_entry(key, value, &go_slugs)) {
+                return Ok(Status::new(Some("go"), detail));
+            }
             return Ok(Status::new(Some("gemini"), detail));
         }
         Ok(Status::new(Some("google"), detail))
+    }
+
+    /// Remove Go's custom-model entries from `settings`, keeping the user's
+    /// own custom models and dropping an empty section. Returns whether
+    /// anything was removed.
+    fn antigravity_strip_go_models(settings: &mut Object, go_slugs: &[String]) -> bool {
+        let mut custom_config = object(settings.get("customModelsConfig"));
+        let mut custom_models = object(custom_config.get("customModels"));
+        let before = custom_models.len();
+        custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, go_slugs));
+        if custom_models.len() == before {
+            return false;
+        }
+        if custom_models.is_empty() {
+            custom_config.shift_remove("customModels");
+        } else {
+            custom_config.insert("customModels".into(), Value::Object(custom_models));
+        }
+        if custom_config.is_empty() {
+            settings.shift_remove("customModelsConfig");
+        } else {
+            settings.insert("customModelsConfig".into(), Value::Object(custom_config));
+        }
+        true
     }
 
     /// The Go models rendered as Antigravity custom-model entries. Slugs are
