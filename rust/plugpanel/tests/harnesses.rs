@@ -769,7 +769,7 @@ fn antigravity_go_mode_leaves_settings_on_the_google_account() {
     assert_eq!(settings["showThinking"], true);
     assert!(settings["customModelsConfig"]["customModels"].get("deepseek-v4.1-flash").is_none());
     assert!(settings["customModelsConfig"]["customModels"].get("mine").is_some());
-    assert_eq!(home.ok(&["use", "antigravity"]).matches("go").count() > 0, true);
+    assert!(home.ok(&["use", "antigravity"]).contains("go"));
     let status = home.status("antigravity");
     assert_eq!(status.provider.as_deref(), Some("go"));
     assert_eq!(status.detail, "deepseek-v4.1-flash");
