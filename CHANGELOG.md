@@ -9,6 +9,13 @@ plugpanel writes may change between minor versions.
 
 ## [Unreleased]
 
+### Changed
+
+- **New Plugpanel logo and icon set.** The routing page favicon and header
+  mark, README logo, desktop app icons (PNG, ICNS, ICO), menu-bar tray glyph
+  and documentation media now use the new P-shaped plug mark and brand
+  colors.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

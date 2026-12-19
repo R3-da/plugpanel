@@ -1,22 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Plugpanel app icon">
-  <!-- macOS app icon grid: an 824px rounded-square tile, 100px margins. -->
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#ecebe8"/>
-    </linearGradient>
-    <linearGradient id="link" x1="18" y1="27" x2="46" y2="37" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#c96442"/>
-      <stop offset="0.5" stop-color="#2563eb"/>
-      <stop offset="1" stop-color="#7c3aed"/>
-    </linearGradient>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
-  <g transform="translate(204.8 204.8) scale(9.6)">
-    <rect x="7" y="8" width="11" height="48" rx="5.5" fill="#c96442"/>
-    <rect x="46" y="8" width="11" height="48" rx="5.5" fill="#7c3aed"/>
-    <path d="M18 27.5 C 32 27.5, 32 36.5, 46 36.5" fill="none" stroke="url(#link)" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="18" cy="27.5" r="4.2" fill="#ffffff" stroke="#c96442" stroke-width="2.6"/>
-    <circle cx="46" cy="36.5" r="4.2" fill="#ffffff" stroke="#7c3aed" stroke-width="2.6"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="290 220 760 800" role="img" aria-labelledby="title desc">
+  <title id="title">Plugpanel logo mark</title>
+  <desc id="desc">A rounded P-shaped plug mark with three colored provider indicators.</desc>
+  <g transform="scale(1.02)">
+  <path d="
+M 321 473
+L 321 379
+C 321 310 378 254 447 254
+L 737 254
+C 882 254 999 361 999 507
+C 999 647 892 761 752 761
+L 543 761
+C 519 761 499 781 499 805
+L 499 889
+C 499 923 473 950 439 950
+L 383 950
+C 349 950 321 922 321 888
+L 321 557
+L 437 557
+L 437 588
+C 437 619 469 644 502 644
+L 603 644
+C 629 644 650 623 650 597
+L 650 589
+L 729 589
+C 741 589 751 579 751 566
+C 751 553 741 543 729 543
+L 650 543
+L 650 473
+L 729 473
+C 741 473 751 463 751 450
+C 751 437 741 427 729 427
+L 650 427
+C 650 400 629 380 603 380
+L 511 380
+C 470 380 437 413 437 454
+L 437 473
+Z
+" fill="#0F1D38"/>
+  
+  <circle cx="860" cy="404" r="38" fill="#8745FB"/>
+  <circle cx="860" cy="513" r="38" fill="#1EE0D1"/>
+  <circle cx="860" cy="622" r="38" fill="#FFCB3D"/>
+
+</g>
 </svg>

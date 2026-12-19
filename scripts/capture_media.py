@@ -187,7 +187,7 @@ for i, img in enumerate(sample):
     mosaic.paste(img, (0, i * img.height))
 # Guarantee the UI's brand colours survive quantisation: small swatches are
 # otherwise outvoted by the large neutral areas.
-brand = ["#c96442", "#0e9f6e", "#2563eb", "#7c3aed", "#b45309", "#fef3c7", "#15803d", "#1c1b19", "#ffffff", "#f6f5f2"]
+brand = ["#0F1D38", "#8745FB", "#1EE0D1", "#FFCB3D", "#c96442", "#0e9f6e", "#2563eb", "#7c3aed", "#b45309", "#fef3c7", "#15803d", "#1c1b19", "#ffffff", "#f6f5f2"]
 strip = Image.new("RGB", (sample[0].width, 400 * len(brand)))
 for i, colour in enumerate(brand):
     strip.paste(Image.new("RGB", (sample[0].width, 400), colour), (0, i * 400))
