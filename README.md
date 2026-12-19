@@ -336,17 +336,29 @@ What each permanent switch edits, and the traps it handles:
   0.21.5 or newer, the first release that sends the `x-opencode-session`
   header.
 - **Antigravity**. Edits `settings.json` (`~/.gemini/antigravity-cli`):
-  `modelProvider` is `"gemini"` for the Gemini API (key in `GEMINI_API_KEY`,
-  saved with `plugpanel key set gemini` or read from the catalog's
-  `credentials.gemini`) and removed for the signed-in Google account. `model`
-  is written as the label `antigravity models` prints; identifiers do not
-  resolve in the file. One-shots pass `--settings '{"modelProvider":...}'` and
+  `modelProvider` is `"gemini"` for the Gemini API and Go bridge (key in
+  `GEMINI_API_KEY`) and removed for the signed-in Google account. `model` is
+  written as the label `antigravity models` prints; identifiers do not resolve
+  in the file. One-shots pass `--settings '{"modelProvider":...}'` and
   `--model` instead of editing it, with the key in the environment, so a
   one-shot `google` overrides an API-key file and vice versa. Other settings
   keys are left alone, `plugpanel login antigravity` runs `antigravity login`
   (status: `antigravity login --status`), and `plugpanel models antigravity
   gemini` lists the 25 API-key models with their effort levels while
   `... google` adds Gemini Helium and the Orchestrator rows.
+- **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`,
+  `antigravity-go`). Go serves every Go text model on a Gemini-compatible
+  endpoint, which Antigravity can use through a loopback bridge plugpanel
+  starts for the launch: it adds the `x-opencode-session` header Go requires,
+  moves function responses onto a `user` turn (Go's translator rejects them on
+  a `model` turn), and streams answers back untouched. `GOOGLE_GEMINI_BASE_URL`
+  points at the bridge, `GEMINI_API_KEY` carries the Go key (credential
+  `opencode-go`), and `--settings` supplies Go's models as Antigravity custom
+  models so `--model <slug>` works. The switch writes `customModelsConfig`
+  entries (keeping yours) and leaves `model` out, because Antigravity cannot
+  resolve custom-model labels from that key. Because the bridge runs inside
+  plugpanel, Go mode works through the `antigravity` wrapper and one-shots,
+  not raw `agy` or the Antigravity IDE.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to

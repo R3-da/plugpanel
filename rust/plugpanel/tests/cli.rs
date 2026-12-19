@@ -519,6 +519,7 @@ fn install_and_uninstall_shims() {
         "antigravity",
         "antigravity-google",
         "antigravity-gemini",
+        "antigravity-go",
         "antigravity-sub",
     ] {
         assert!(names.contains(&name.to_string()), "missing shim {name}");

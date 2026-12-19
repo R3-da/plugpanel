@@ -432,3 +432,15 @@ model = "Gemini Helium (High)"
 model_provider = "gemini"
 model = "Gemini 4 Neon (High)"
 key_env = ["GEMINI_API_KEY"]
+
+# OpenCode Go serves every Go text model on a Gemini-compatible endpoint, so
+# Antigravity can use the Go subscription through plugpanel's loopback bridge
+# (it adds the x-opencode-session header Antigravity cannot send). The custom
+# models are passed with --settings each launch; the settings file only marks
+# modelProvider = "gemini".
+[tools.antigravity.providers.go]
+model_provider = "gemini"
+model = "deepseek-v4.1-flash"
+key_env = ["GEMINI_API_KEY"]
+go_bridge = true
+bridge_url = "https://opencode.ai/inference/go/google"

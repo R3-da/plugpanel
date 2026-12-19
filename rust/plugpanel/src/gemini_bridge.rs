@@ -1,0 +1,361 @@
+//! Loopback bridge between a Gemini-API client (Antigravity) and OpenCode Go's
+//! Gemini-compatible endpoint.
+//!
+//! Antigravity cannot send custom headers and OpenCode Go requires an
+//! `x-opencode-session` header, so plugpanel runs this small proxy for the
+//! length of one launch: it injects the header, normalises function-response
+//! turns to `role: "user"` (Go's translator rejects them on a `model` turn),
+//! and streams the answer back unchanged.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::{Error, Result};
+
+const MAX_HEAD: usize = 64 * 1024;
+const MAX_BODY: usize = 64 * 1024 * 1024;
+
+/// Start a bridge to `target_base` (for example
+/// `https://opencode.ai/inference/go/google`) on a random loopback port.
+pub fn start(target_base: &str, session: &str) -> Result<u16> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| Error(format!("gemini bridge: cannot listen: {error}")))?;
+    let port = listener.local_addr().map_err(|error| Error(format!("gemini bridge: {error}")))?.port();
+    let target = Arc::new(target_base.trim_end_matches('/').to_string());
+    let session = Arc::new(session.to_string());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let target = Arc::clone(&target);
+            let session = Arc::clone(&session);
+            thread::spawn(move || {
+                let _ = handle(stream, &target, &session);
+            });
+        }
+    });
+    Ok(port)
+}
+
+struct Request {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+}
+
+fn handle(mut client: TcpStream, target: &str, session: &str) -> std::io::Result<()> {
+    let Some(request) = read_request(&mut client) else { return Ok(()) };
+    if request.method != "POST" {
+        return respond(&mut client, 404, "application/json", br#"{"error":{"message":"not found"}}"#);
+    }
+    let Some(key) = request.header("x-goog-api-key").filter(|key| !key.is_empty()) else {
+        return respond(
+            &mut client,
+            401,
+            "application/json",
+            br#"{"error":{"message":"missing x-goog-api-key"}}"#,
+        );
+    };
+    let content_type = request.header("content-type").unwrap_or("application/json");
+    let body = rewrite_body(&request.body);
+    let url = format!("{target}{}", request.path);
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(600))
+        .build();
+    let result = agent
+        .post(&url)
+        .set("x-goog-api-key", key)
+        .set("content-type", content_type)
+        .set("x-opencode-session", session)
+        .send_bytes(&body);
+    match result {
+        Ok(response) => stream_response(&mut client, response),
+        Err(ureq::Error::Status(status, response)) => {
+            let content_type = response.header("content-type").unwrap_or("application/json").to_string();
+            let mut body = Vec::new();
+            let _ = response.into_reader().take(MAX_BODY as u64).read_to_end(&mut body);
+            respond(&mut client, status, &content_type, &body)
+        }
+        Err(error) => {
+            let message = serde_json::json!({"error": {"message": format!("plugpanel bridge: {error}")}});
+            respond(&mut client, 502, "application/json", message.to_string().as_bytes())
+        }
+    }
+}
+
+fn stream_response(client: &mut TcpStream, response: ureq::Response) -> std::io::Result<()> {
+    let status = response.status();
+    let content_type = response.header("content-type").unwrap_or("application/json").to_string();
+    write!(
+        client,
+        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n",
+        reason(status)
+    )?;
+    client.flush()?;
+    let mut reader = response.into_reader();
+    let mut buffer = [0u8; 16 * 1024];
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        client.write_all(&buffer[..read])?;
+        client.flush()?;
+    }
+    Ok(())
+}
+
+fn respond(client: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    write!(
+        client,
+        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        reason(status),
+        body.len()
+    )?;
+    client.write_all(body)?;
+    client.flush()
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => "",
+    }
+}
+
+fn read_request(stream: &mut TcpStream) -> Option<Request> {
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let head_end = loop {
+        let read = stream.read(&mut chunk).ok()?;
+        if read == 0 {
+            return None;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(position) = find(&buffer, b"\r\n\r\n") {
+            break position + 4;
+        }
+        if buffer.len() > MAX_HEAD {
+            return None;
+        }
+    };
+    let head = String::from_utf8_lossy(&buffer[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next()?.split_whitespace();
+    let method = first.next()?.to_string();
+    let path = first.next()?.to_string();
+    let mut headers = Vec::new();
+    let mut length: Option<usize> = None;
+    let mut chunked = false;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let Some((name, value)) = line.split_once(':') else { continue };
+        let name = name.trim().to_ascii_lowercase();
+        let value = value.trim().to_string();
+        if name == "content-length" {
+            length = value.parse().ok();
+        } else if name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked") {
+            chunked = true;
+        }
+        headers.push((name, value));
+    }
+    if length.is_some_and(|length| length > MAX_BODY) {
+        return None;
+    }
+    let mut body = buffer[head_end..].to_vec();
+    if chunked {
+        while find(&body, b"\r\n0\r\n\r\n").is_none() && !body.ends_with(b"0\r\n\r\n") {
+            let read = stream.read(&mut chunk).ok()?;
+            if read == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..read]);
+            if body.len() > MAX_BODY {
+                return None;
+            }
+        }
+        body = decode_chunked(&body)?;
+    } else if let Some(length) = length {
+        while body.len() < length {
+            let read = stream.read(&mut chunk).ok()?;
+            if read == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..read]);
+        }
+        body.truncate(length);
+    }
+    Some(Request { method, path, headers, body })
+}
+
+fn decode_chunked(mut data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = find(data, b"\r\n")?;
+        let size_text = std::str::from_utf8(&data[..line_end]).ok()?;
+        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
+        data = &data[line_end + 2..];
+        if size == 0 {
+            break;
+        }
+        if data.len() < size + 2 {
+            return None;
+        }
+        out.extend_from_slice(&data[..size]);
+        data = &data[size + 2..];
+    }
+    Some(out)
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|window| window == needle)
+}
+
+/// OpenCode Go's Gemini translator rejects function responses carried on a
+/// `model` turn ("this part requires a native Gemini target"); they belong on
+/// a `user` turn. Everything else in the body is forwarded as-is.
+fn rewrite_body(body: &[u8]) -> Vec<u8> {
+    let Ok(mut value) = serde_json::from_slice::<Value>(body) else { return body.to_vec() };
+    let Some(contents) = value.get_mut("contents").and_then(Value::as_array_mut) else {
+        return body.to_vec();
+    };
+    let mut changed = false;
+    for content in contents {
+        let Some(object) = content.as_object_mut() else { continue };
+        if object.get("role").and_then(Value::as_str) == Some("user") {
+            continue;
+        }
+        let has_response = object
+            .get("parts")
+            .and_then(Value::as_array)
+            .is_some_and(|parts| parts.iter().any(|part| part.get("functionResponse").is_some()));
+        if has_response {
+            object.insert("role".into(), Value::String("user".into()));
+            changed = true;
+        }
+    }
+    if changed {
+        serde_json::to_vec(&value).unwrap_or_else(|_| body.to_vec())
+    } else {
+        body.to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// A one-shot upstream: records the raw request, answers with `status`
+    /// and `body`.
+    fn upstream(status: u16, body: &'static str) -> (u16, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut data = Vec::new();
+                let mut buffer = [0u8; 4096];
+                let mut expected: Option<usize> = None;
+                loop {
+                    let read = stream.read(&mut buffer).unwrap_or(0);
+                    if read == 0 {
+                        break;
+                    }
+                    data.extend_from_slice(&buffer[..read]);
+                    if expected.is_none() {
+                        if let Some(position) = find(&data, b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&data[..position]).into_owned();
+                            let length = head
+                                .lines()
+                                .find_map(|line| {
+                                    let (name, value) = line.split_once(':')?;
+                                    name.eq_ignore_ascii_case("content-length")
+                                        .then(|| value.trim().parse::<usize>().ok())
+                                        .flatten()
+                                })
+                                .unwrap_or(0);
+                            expected = Some(position + 4 + length);
+                        }
+                    }
+                    if expected.is_some_and(|total| data.len() >= total) {
+                        break;
+                    }
+                }
+                let _ = sender.send(String::from_utf8_lossy(&data).into_owned());
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (port, receiver)
+    }
+
+    fn post(port: u16, body: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let request = format!(
+            "POST /v1beta/models/deepseek-v4.1-flash:streamGenerateContent?alt=sse HTTP/1.1\r\nHost: 127.0.0.1\r\nx-goog-api-key: test-key-123\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    }
+
+    #[test]
+    fn injects_the_session_header_and_rewrites_function_responses() {
+        let (upstream_port, seen) = upstream(200, "data: {\"ok\":true}\n\n");
+        let port = start(&format!("http://127.0.0.1:{upstream_port}"), "ses_test_1").unwrap();
+        let body = r#"{"contents":[
+            {"role":"user","parts":[{"text":"hi"}]},
+            {"role":"model","parts":[{"functionCall":{"name":"x","args":{}}}]},
+            {"role":"model","parts":[{"functionResponse":{"name":"x","response":{}}}]}
+        ]}"#;
+        let response = post(port, body);
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.ends_with("data: {\"ok\":true}\n\n"), "{response}");
+        let request = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        let lower = request.to_ascii_lowercase();
+        assert!(lower.contains("x-opencode-session: ses_test_1"), "{request}");
+        assert!(lower.contains("x-goog-api-key: test-key-123"), "{request}");
+        assert!(lower.contains("/v1beta/models/deepseek-v4.1-flash:streamgeneratecontent?alt=sse"));
+        let body = request.split("\r\n\r\n").nth(1).unwrap();
+        let value: Value = serde_json::from_str(body).unwrap();
+        let roles: Vec<&str> =
+            value["contents"].as_array().unwrap().iter().map(|c| c["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["user", "model", "user"]);
+    }
+
+    #[test]
+    fn relays_provider_errors() {
+        let (upstream_port, _seen) = upstream(400, r#"{"type":"error","error":{"message":"bad"}}"#);
+        let port = start(&format!("http://127.0.0.1:{upstream_port}"), "ses_test_2").unwrap();
+        let response = post(port, "{}");
+        assert!(response.starts_with("HTTP/1.1 400 Bad Request"), "{response}");
+        assert!(response.contains("\"message\":\"bad\""), "{response}");
+    }
+}

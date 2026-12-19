@@ -751,6 +751,79 @@ fn antigravity_one_shot_overrides_settings_and_injects_key() {
 }
 
 #[test]
+fn antigravity_go_switch_sets_custom_models_and_detects_go() {
+    let home = Home::new();
+    home.write_json(
+        ".gemini/antigravity-cli/settings.json",
+        json!({
+            "showThinking": true,
+            "customModelsConfig": {"customModels": {"mine": {"modelId": "mine"}}},
+        }),
+    );
+    home.ok(&["use", "antigravity", "go"]);
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert!(settings.get("model").is_none()); // --model carries it instead
+    assert_eq!(settings["showThinking"], true);
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert_eq!(custom["deepseek-v4.1-flash"]["modelId"], "deepseek-v4.1-flash");
+    assert_eq!(custom["deepseek-v4.1-flash"]["modelName"], "gemini-api://deepseek-v4.1-flash");
+    assert_eq!(custom["deepseek-v4.1-flash"]["apiProvider"], "API_PROVIDER_GOOGLE_GEMINI");
+    assert_eq!(custom["kimi-k3"]["modelId"], "kimi-k3");
+    assert!(custom.get("mine").is_some()); // user entries survive
+    let status = home.status("antigravity");
+    assert_eq!(status.provider.as_deref(), Some("go"));
+    assert_eq!(status.detail, "deepseek-v4.1-flash");
+
+    // Picking another Go model for the link applies at once.
+    home.ok(&["model", "antigravity", "go", "kimi-k3"]);
+    assert_eq!(home.status("antigravity").detail, "kimi-k3");
+
+    // Leaving Go removes our entries and keeps the user's.
+    home.ok(&["use", "antigravity", "gemini"]);
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert!(custom.get("deepseek-v4.1-flash").is_none());
+    assert!(custom.get("mine").is_some());
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(settings["model"], "Gemini 4 Neon (High)");
+    assert_eq!(home.status("antigravity").provider.as_deref(), Some("gemini"));
+}
+
+#[test]
+fn antigravity_go_launch_starts_the_bridge_and_passes_custom_models() {
+    let home = Home::new();
+    let env = [("OPENCODE_GO_API_KEY", "go-key-1234")];
+    let launch = home.launch_with(&["antigravity", "go", "-p", "hi"], &env);
+    let argv = args_after_bin(&launch);
+    assert_eq!(argv[0], "--settings");
+    let settings: Value = serde_json::from_str(argv[1]).unwrap();
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(
+        settings["customModelsConfig"]["customModels"]["deepseek-v4.1-flash"]["modelName"],
+        "gemini-api://deepseek-v4.1-flash"
+    );
+    assert_eq!(settings["customModelsConfig"]["customModels"]["kimi-k3"]["modelId"], "kimi-k3");
+    assert_eq!(&argv[2..], ["--model", "deepseek-v4.1-flash", "-p", "hi"]);
+    assert_eq!(launch.env.get("GEMINI_API_KEY").map(String::as_str), Some("go-key-1234"));
+    let base = launch.env.get("GOOGLE_GEMINI_BASE_URL").expect("bridge URL");
+    assert!(base.starts_with("http://127.0.0.1:"), "{base}");
+    assert!(!home.exists(".gemini/antigravity-cli/settings.json"));
+
+    // The wrapper (`default`) in Go mode applies the same bridge and args
+    // without editing the file the switch wrote.
+    home.ok(&["use", "antigravity", "go"]);
+    let before = home.read(".gemini/antigravity-cli/settings.json");
+    let launch = home.launch_with(&["antigravity", "default", "-p", "hi"], &env);
+    let argv = args_after_bin(&launch);
+    assert_eq!(argv[0], "--settings");
+    assert_eq!(&argv[2..], ["--model", "deepseek-v4.1-flash", "-p", "hi"]);
+    assert_eq!(launch.env.get("GEMINI_API_KEY").map(String::as_str), Some("go-key-1234"));
+    assert!(launch.env.contains_key("GOOGLE_GEMINI_BASE_URL"));
+    assert_eq!(home.read(".gemini/antigravity-cli/settings.json"), before);
+}
+
+#[test]
 fn antigravity_lists_models_for_each_mode() {
     let home = Home::new();
     let gemini = home.ok(&["models", "antigravity", "gemini", "--catalog"]);
@@ -759,6 +832,9 @@ fn antigravity_lists_models_for_each_mode() {
     let google = home.ok(&["models", "antigravity", "google", "--catalog"]);
     contains(&google, "Gemini Helium (High)");
     contains(&google, "Orchestrator (Neon)");
+    let go = home.ok(&["models", "antigravity", "go", "--catalog"]);
+    contains(&go, "deepseek-v4.1-flash");
+    contains(&go, "kimi-k3");
 }
 
 // --- shared behaviour ------------------------------------------------------

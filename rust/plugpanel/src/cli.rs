@@ -522,8 +522,16 @@ fn cmd_run(global: &Global, tool: &str, rest: &[String], print: bool) -> Result<
         println!("{}", crate::files::to_json_indent(&report, 2));
         return Ok(0);
     }
-    let error =
-        sys::exec(Command::new(&launch.argv[0]).args(&launch.argv[1..]).env_clear().envs(&launch.env));
+    let mut command = Command::new(&launch.argv[0]);
+    command.args(&launch.argv[1..]).env_clear().envs(&launch.env);
+    if launch.keep_alive {
+        // A bridge runs in this process; exec would take it down with us.
+        match command.status() {
+            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+            Err(error) => bail!("cannot run {}: {error}", launch.argv[0]),
+        }
+    }
+    let error = sys::exec(&mut command);
     bail!("cannot run {}: {error}", launch.argv[0])
 }
 

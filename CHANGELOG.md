@@ -13,6 +13,14 @@ plugpanel writes may change between minor versions.
 
 ### Added
 
+- **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`): Go serves its
+  text models on a Gemini-compatible endpoint; a loopback bridge in plugpanel
+  adds the `x-opencode-session` header Go requires, normalises function
+  responses to a `user` turn, and forwards streaming answers. Go's models are
+  passed as Antigravity custom models (`--settings`) and the switch keeps
+  `customModelsConfig` in sync while preserving user entries. Works through
+  the `antigravity` wrapper and one-shots; raw `agy` and the IDE are not
+  bridged.
 - **Model lists now come from the provider.** `plugpanel models` asks each
   provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and

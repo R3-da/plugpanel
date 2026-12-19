@@ -191,6 +191,9 @@ impl Status {
 pub struct Launch {
     pub argv: Vec<String>,
     pub env: Env,
+    /// A loopback bridge runs in this process; exec would kill it, so the
+    /// harness is spawned as a child and waited for instead.
+    pub keep_alive: bool,
 }
 
 const CLAUDE_BASE_KEYS: [&str; 10] = [
@@ -459,7 +462,7 @@ impl<'a> Tool<'a> {
                 Ok(vec!["--provider".into(), target, "-m".into(), model])
             }
             Kind::Copilot => self.copilot_launch_args(provider, env),
-            Kind::Antigravity => self.antigravity_launch_args(provider),
+            Kind::Antigravity => self.antigravity_launch_args(provider, env),
         }
     }
 
@@ -482,6 +485,23 @@ impl<'a> Tool<'a> {
                     env.remove(&key);
                 }
             }
+            if self.kind == Kind::Antigravity {
+                // Antigravity's providers share GEMINI_API_KEY, so export only
+                // the current one; the Go relay also needs its launch args.
+                let mut extra = Vec::new();
+                if let Some(current) = &current {
+                    let spec = self.provider_spec(current)?;
+                    self.export_keys(current, spec, &mut env, false)?;
+                    extra = self.antigravity_launch_args(current, &mut env)?;
+                }
+                let keep_alive = current.as_deref().is_some_and(|provider| {
+                    self.provider_spec(provider).ok().is_some_and(|spec| truthy(spec.get("go_bridge")))
+                });
+                let mut argv = vec![self.binary(&env)?];
+                argv.extend(extra);
+                argv.extend(args.iter().cloned());
+                return Ok(Launch { argv, env, keep_alive });
+            }
             // Export every key this tool can use, so switching models inside
             // the session (where the tool supports it) also works.
             for (name, spec) in self.catalog.tool_providers(self.name)? {
@@ -497,9 +517,10 @@ impl<'a> Tool<'a> {
             }
             let mut argv = vec![self.binary(&env)?];
             argv.extend(args.iter().cloned());
-            return Ok(Launch { argv, env });
+            return Ok(Launch { argv, env, keep_alive: false });
         };
         let spec = self.provider_spec(provider)?;
+        let keep_alive = truthy(spec.get("go_bridge"));
         for key in strings(spec.get("unset_env")) {
             env.remove(&key);
         }
@@ -508,7 +529,7 @@ impl<'a> Tool<'a> {
         let mut argv = vec![self.binary(&env)?];
         argv.extend(extra);
         argv.extend(args.iter().cloned());
-        Ok(Launch { argv, env })
+        Ok(Launch { argv, env, keep_alive })
     }
 
     fn export_keys(&self, provider: &str, spec: &Object, env: &mut Env, required: bool) -> Result<()> {
@@ -1187,14 +1208,42 @@ impl<'a> Tool<'a> {
     // -- Antigravity -----------------------------------------------------------
 
     /// Antigravity reads `~/.gemini/antigravity-cli/settings.json`. A switch
-    /// only sets the two keys that choose the provider and model: an empty
+    /// sets the two keys that choose the provider and model: an empty
     /// `modelProvider` means the signed-in Google account, `"gemini"` means a
     /// Gemini API key in `GEMINI_API_KEY`. `model` is written as the label
     /// `antigravity models` prints (identifiers do not resolve there).
+    ///
+    /// OpenCode Go is reached through its Gemini-compatible endpoint: Go's
+    /// models are added to `customModelsConfig.customModels` and the local
+    /// bridge (`gemini_bridge`) adds the session header Go requires.
     fn antigravity_set(&self, provider: &str) -> Result<String> {
         let path = self.config_path();
         let mut settings = read_json(&path, false)?;
         let spec = self.provider_spec(provider)?;
+        let uses_go = truthy(spec.get("go_bridge"));
+        let go_slugs = self.antigravity_go_slugs();
+
+        // customModelsConfig holds our Go entries plus any custom models the
+        // user keeps for their own endpoints.
+        let mut custom_config = object(settings.get("customModelsConfig"));
+        let mut custom_models = object(custom_config.get("customModels"));
+        custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
+        if uses_go {
+            for (key, value) in self.antigravity_go_models() {
+                custom_models.insert(key, value);
+            }
+        }
+        if custom_models.is_empty() {
+            custom_config.shift_remove("customModels");
+        } else {
+            custom_config.insert("customModels".into(), Value::Object(custom_models));
+        }
+        if custom_config.is_empty() {
+            settings.shift_remove("customModelsConfig");
+        } else {
+            settings.insert("customModelsConfig".into(), Value::Object(custom_config));
+        }
+
         match str_of(spec, "model_provider") {
             Some(value) if !value.is_empty() => {
                 settings.insert("modelProvider".into(), Value::String(value.to_string()));
@@ -1203,12 +1252,19 @@ impl<'a> Tool<'a> {
                 settings.shift_remove("modelProvider");
             }
         }
-        match str_of(spec, "model").filter(|m| !m.is_empty()) {
-            Some(model) => {
-                settings.insert("model".into(), Value::String(model.to_string()));
-            }
-            None => {
-                settings.shift_remove("model");
+        // Antigravity cannot resolve custom-model labels from settings `model`
+        // (it fails at startup), so Go mode leaves it out and the bridge
+        // launch passes `--model` instead.
+        if uses_go {
+            settings.shift_remove("model");
+        } else {
+            match str_of(spec, "model").filter(|model| !model.is_empty()) {
+                Some(model) => {
+                    settings.insert("model".into(), Value::String(model.to_string()));
+                }
+                None => {
+                    settings.shift_remove("model");
+                }
             }
         }
         write_json(&path, &settings)?;
@@ -1221,30 +1277,100 @@ impl<'a> Tool<'a> {
 
     fn antigravity_status(&self) -> Result<Status> {
         let settings = read_json(&self.config_path(), false)?;
-        // Only `"gemini"` selects the API key backend; anything else (or no
-        // modelProvider) signs in with the Google account.
-        let model_provider = if str_of(&settings, "modelProvider") == Some("gemini") { "gemini" } else { "" };
         let detail = str_of(&settings, "model")
-            .filter(|m| !m.is_empty())
+            .filter(|model| !model.is_empty())
             .map(String::from)
             .unwrap_or_else(|| "tool default".into());
-        for (name, spec) in self.catalog.tool_providers(self.name)? {
-            let expected = spec.get("model_provider").and_then(Value::as_str).unwrap_or("");
-            if expected == model_provider {
-                return Ok(Status::new(Some(name), detail));
+        let model_provider = str_of(&settings, "modelProvider").unwrap_or("");
+        if model_provider == "gemini" {
+            let go_slugs = self.antigravity_go_slugs();
+            let custom = object(object(settings.get("customModelsConfig")).get("customModels"));
+            if custom.iter().any(|(key, value)| Self::antigravity_go_entry(key, value, &go_slugs)) {
+                let model = self
+                    .provider_spec("go")
+                    .ok()
+                    .and_then(|spec| str_of(spec, "model"))
+                    .filter(|model| !model.is_empty())
+                    .map(String::from)
+                    .unwrap_or_else(|| "tool default".into());
+                return Ok(Status::new(Some("go"), model));
             }
+            return Ok(Status::new(Some("gemini"), detail));
         }
-        Ok(Status::new(None, detail))
+        Ok(Status::new(Some("google"), detail))
     }
 
-    /// One-shots never touch settings.json: `--settings` overrides the two
-    /// keys for this session (`""` forces sign-in over an API-key file) and
-    /// `--model` picks the model; the key travels in `GEMINI_API_KEY`.
-    fn antigravity_launch_args(&self, provider: &str) -> Result<Vec<String>> {
+    /// The Go models rendered as Antigravity custom-model entries. Slugs are
+    /// used as key, id and label so `--model <slug>` and the picker agree.
+    fn antigravity_go_models(&self) -> Object {
+        let mut models = Object::new();
+        for option in model_options(self.catalog, self.name, "go") {
+            let slug = option.id;
+            models.insert(
+                slug.clone(),
+                json!({
+                    "modelId": slug,
+                    "modelName": format!("gemini-api://{slug}"),
+                    "label": slug,
+                    "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+                    "maxTokens": 1048576,
+                    "modelFeatures": {
+                        "supportsImages": false,
+                        "supportsPdf": false,
+                        "supportsToolCalls": true,
+                        "zeroShotCapable": true,
+                    },
+                }),
+            );
+        }
+        models
+    }
+
+    fn antigravity_go_slugs(&self) -> Vec<String> {
+        model_options(self.catalog, self.name, "go").into_iter().map(|option| option.id).collect()
+    }
+
+    fn antigravity_go_entry(key: &str, value: &Value, slugs: &[String]) -> bool {
+        slugs.iter().any(|slug| slug == key)
+            && value
+                .get("modelName")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name == format!("gemini-api://{key}"))
+    }
+
+    /// The `--settings` JSON for one launch: the provider mode, plus the Go
+    /// custom models when the bridge is in use. Nothing is written to disk.
+    fn antigravity_settings_override(&self, provider: &str) -> Result<Value> {
         let spec = self.provider_spec(provider)?;
         let model_provider = spec.get("model_provider").and_then(Value::as_str).unwrap_or("");
-        let mut args = vec!["--settings".to_string(), json!({"modelProvider": model_provider}).to_string()];
-        if let Some(model) = str_of(spec, "model").filter(|m| !m.is_empty()) {
+        let mut settings = json!({"modelProvider": model_provider});
+        if truthy(spec.get("go_bridge")) {
+            settings["customModelsConfig"] = json!({
+                "customModels": Value::Object(self.antigravity_go_models()),
+            });
+        }
+        Ok(settings)
+    }
+
+    /// One-shots never touch settings.json: `--settings` overrides the mode
+    /// and model definitions for this session (`""` forces sign-in over an
+    /// API-key file) and `--model` picks the model; the key travels in
+    /// `GEMINI_API_KEY`. For `go`, a loopback bridge is started and pointed at
+    /// by `GOOGLE_GEMINI_BASE_URL`.
+    fn antigravity_launch_args(&self, provider: &str, env: &mut Env) -> Result<Vec<String>> {
+        let spec = self.provider_spec(provider)?;
+        if truthy(spec.get("go_bridge")) {
+            let target = str_of(spec, "bridge_url")
+                .filter(|url| !url.is_empty())
+                .unwrap_or("https://opencode.ai/inference/go/google");
+            let session: String =
+                crate::util::random_bytes(12).iter().map(|byte| format!("{byte:02x}")).collect();
+            let port = crate::gemini_bridge::start(target, &format!("ses_plugpanel_{session}"))?;
+            env.insert("GOOGLE_GEMINI_BASE_URL".into(), format!("http://127.0.0.1:{port}"));
+        }
+        let mut args =
+            vec!["--settings".to_string(), self.antigravity_settings_override(provider)?.to_string()];
+        if let Some(model) = str_of(spec, "model").filter(|model| !model.is_empty()) {
             args.push("--model".into());
             args.push(model.to_string());
         }

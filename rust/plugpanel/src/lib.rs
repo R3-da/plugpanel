@@ -9,6 +9,7 @@ pub mod cli;
 pub mod credentials;
 pub mod error;
 pub mod files;
+pub mod gemini_bridge;
 pub mod keystore;
 pub mod models;
 pub mod shims;

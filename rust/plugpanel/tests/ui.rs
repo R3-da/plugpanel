@@ -41,6 +41,10 @@ fn state_describes_harnesses_and_providers() {
     let opencode_go = &tool(&state, "opencode")["model_options"]["go"][0]["id"];
     assert_eq!(opencode_go, "opencode-go/deepseek-v4.1-flash");
     assert_eq!(codex["one_shots"]["openrouter"], "codex-or");
+    let antigravity = tool(&state, "antigravity");
+    assert_eq!(antigravity["supported"], json!(["google", "gemini", "go"]));
+    assert_eq!(antigravity["switch_command"], "aguse");
+    assert_eq!(antigravity["models"]["go"], "deepseek-v4.1-flash");
     assert_eq!(codex["switch_command"], "cxuse");
     assert_eq!(codex["subscription"], "openai");
     assert_eq!(codex["binary"], shown(home.bin().join("codex")));
