@@ -225,6 +225,87 @@ fn bridge_command_uses_the_catalog_key_and_rewrites_requests() {
     assert_eq!(sent["contents"][0]["role"], "user");
 }
 
+#[test]
+fn bridge_command_maps_gemini_models_to_the_go_default() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let home = Home::new();
+    // A picked Go model in the tracked overrides applies without restarting.
+    home.write(".config/plugpanel/models.toml", "[tools.antigravity.providers.go]\nmodel = \"kimi-k3\"\n");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let upstream = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let seen_clone = seen.clone();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut data = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let mut expected = None;
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buffer[..read]);
+                if expected.is_none() {
+                    if let Some(position) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&data[..position]).into_owned();
+                        let length = head
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())
+                                    .flatten()
+                            })
+                            .unwrap_or(0);
+                        expected = Some(position + 4 + length);
+                    }
+                }
+                if expected.is_some_and(|total| data.len() >= total) {
+                    break;
+                }
+            }
+            *seen_clone.lock().unwrap() = String::from_utf8_lossy(&data).into_owned();
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 12\r\n\r\ndata: {}\n\n",
+            );
+        }
+    });
+    let mut child = home
+        .command(
+            &["bridge", "--port", "0", "--target", &format!("http://127.0.0.1:{upstream}")],
+            &[("OPENCODE_GO_API_KEY", "real-go-key-1234")],
+        )
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let port: u16 = line
+        .trim()
+        .rsplit(':')
+        .next()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or_else(|| panic!("no port in {line:?}"));
+    let body = r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "POST /v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse HTTP/1.1\r\nHost: 127.0.0.1\r\nx-goog-api-key: placeholder\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(response.contains("data: {}"), "{response}");
+    let request = seen.lock().unwrap().clone();
+    let first = request.lines().next().unwrap_or_default().to_ascii_lowercase();
+    assert!(first.contains("/v1beta/models/kimi-k3:streamgeneratecontent?alt=sse"), "{request}");
+}
+
 // --- renaming from harness-bridge ------------------------------------------
 
 #[test]

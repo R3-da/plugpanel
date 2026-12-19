@@ -263,6 +263,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
                 target,
                 session: format!("ses_plugpanel_{session}"),
                 credential: (!credential.is_empty()).then_some(credential),
+                rewrite_gemini_models: true,
             };
             crate::gemini_bridge::serve(port, config, |bound| {
                 println!("plugpanel bridge: http://127.0.0.1:{bound}");

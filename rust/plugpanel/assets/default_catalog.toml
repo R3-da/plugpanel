@@ -437,9 +437,10 @@ key_env = ["GEMINI_API_KEY"]
 
 # OpenCode Go serves every Go text model on a Gemini-compatible endpoint, so
 # Antigravity can use the Go subscription through plugpanel's loopback bridge
-# (it adds the x-opencode-session header Antigravity cannot send). The custom
-# models are passed with --settings each launch; the settings file only marks
-# modelProvider = "gemini".
+# (it adds the x-opencode-session header Antigravity cannot send). `antigravity
+# go` writes modelProvider = "gemini" plus Go's custom models to settings.json;
+# one-shots pass the same via --settings, and the bridge maps agy's built-in
+# Gemini model ids to this configured Go model.
 [tools.antigravity.providers.go]
 model_provider = "gemini"
 model = "deepseek-v4.1-flash"

@@ -28,6 +28,11 @@ pub struct Config {
     pub target: String,
     pub session: String,
     pub credential: Option<String>,
+    /// Map built-in Gemini model ids to Antigravity's configured Go model.
+    /// Orca's Antigravity chat discovers agy's built-in Gemini models and
+    /// sends them regardless of custom models, so its default
+    /// `gemini-3.1-pro-preview` must be redirected to a Go model.
+    pub rewrite_gemini_models: bool,
 }
 
 /// Start a bridge on a random loopback port; returns the port.
@@ -36,6 +41,7 @@ pub fn start(target_base: &str, session: &str) -> Result<u16> {
         target: target_base.trim_end_matches('/').to_string(),
         session: session.to_string(),
         credential: None,
+        rewrite_gemini_models: true,
     };
     let listener = bind(0)?;
     let port = listener.local_addr().map_err(|error| Error(format!("gemini bridge: {error}")))?.port();
@@ -110,7 +116,9 @@ fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
     };
     let content_type = request.header("content-type").unwrap_or("application/json");
     let body = rewrite_body(&request.body);
-    let url = format!("{}{}", config.target, request.path);
+    let path =
+        if config.rewrite_gemini_models { rewrite_model_path(&request.path) } else { request.path.clone() };
+    let url = format!("{}{}", config.target, path);
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(600))
@@ -279,6 +287,38 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|window| window == needle)
 }
 
+/// Map a built-in Gemini model in a Gemini API path (`/v1beta/models/<id>:...`)
+/// to Antigravity's configured OpenCode Go model. Go models in the catalog
+/// (e.g. `deepseek-v4.1-flash`, picked with `--model` or the picker) pass
+/// through unchanged. Anything else (non-Gemini) also passes through.
+fn rewrite_model_path(path: &str) -> String {
+    let Ok(catalog) = crate::catalog::Catalog::load(None) else { return path.to_string() };
+    let Ok(providers) = catalog.tool_providers("antigravity") else { return path.to_string() };
+    let Some(default) = providers.get("go").and_then(|spec| spec.get("model")).and_then(Value::as_str) else {
+        return path.to_string();
+    };
+    let go_models: Vec<String> = crate::tools::model_options(&catalog, "antigravity", "go")
+        .into_iter()
+        .map(|option| option.id)
+        .collect();
+    rewrite_model_in_path(path, default, &go_models)
+}
+
+fn rewrite_model_in_path(path: &str, default_model: &str, go_models: &[String]) -> String {
+    let Some(index) = path.find("/models/") else { return path.to_string() };
+    let start = index + "/models/".len();
+    let rest = &path[start..];
+    let end = rest.find([':', '?', '/']).unwrap_or(rest.len());
+    let model = &rest[..end];
+    if !model.starts_with("gemini-") || go_models.iter().any(|known| known == model) {
+        return path.to_string();
+    }
+    if default_model.is_empty() {
+        return path.to_string();
+    }
+    format!("{}{}{}", &path[..start], default_model, &rest[end..])
+}
+
 /// OpenCode Go's Gemini translator rejects function responses carried on a
 /// `model` turn ("this part requires a native Gemini target"); they belong on
 /// a `user` turn. Everything else in the body is forwarded as-is.
@@ -371,6 +411,34 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         response
+    }
+
+    #[test]
+    fn maps_builtin_gemini_models_to_the_go_default() {
+        let go = vec!["deepseek-v4.1-flash".to_string(), "kimi-k3".to_string()];
+        assert_eq!(
+            rewrite_model_in_path(
+                "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse",
+                "deepseek-v4.1-flash",
+                &go
+            ),
+            "/v1beta/models/deepseek-v4.1-flash:streamGenerateContent?alt=sse"
+        );
+        // A Go model already in the catalog is left alone.
+        assert_eq!(
+            rewrite_model_in_path(
+                "/v1beta/models/kimi-k3:streamGenerateContent?alt=sse",
+                "deepseek-v4.1-flash",
+                &go
+            ),
+            "/v1beta/models/kimi-k3:streamGenerateContent?alt=sse"
+        );
+        // Non-Gemini custom ids and paths without a model pass through.
+        assert_eq!(
+            rewrite_model_in_path("/v1beta/models/my-model:generateContent", "deepseek-v4.1-flash", &go),
+            "/v1beta/models/my-model:generateContent"
+        );
+        assert_eq!(rewrite_model_in_path("/health", "deepseek-v4.1-flash", &go), "/health");
     }
 
     #[test]

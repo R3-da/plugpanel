@@ -1214,10 +1214,10 @@ impl<'a> Tool<'a> {
     /// `antigravity models` prints (identifiers do not resolve there).
     ///
     /// OpenCode Go is different: Go serves its models on a Gemini-compatible
-    /// endpoint that needs a bridge plugpanel starts per launch, so Go mode is
-    /// kept in plugpanel's own state file and settings.json is left on the
-    /// Google account. That keeps raw `agy` and Orca's Antigravity chat working
-    /// while the `antigravity` wrapper / `antigravity-go` use Go.
+    /// endpoint that needs a bridge plugpanel starts per launch. Go mode also
+    /// writes api-key mode plus Go's custom models into settings.json so raw
+    /// `agy`, the IDE and Orca see them, and records the mode in plugpanel's
+    /// own state file.
     fn antigravity_state_path(&self) -> PathBuf {
         crate::util::config_dir().join("antigravity.state")
     }

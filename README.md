@@ -370,8 +370,12 @@ What each permanent switch edits, and the traps it handles:
   With those two variables (and Orca set to its Gemini API-key auth method)
   Go mode works there too. `plugpanel bridge` resolves the OpenCode Go key
   from the catalog (`opencode-go`) on every request, so the client only sends
-  a placeholder. `--port`, `--target` and `--credential` override the
-  defaults. With `--wrap`, `agy` as well as `antigravity` is wrapped.
+  a placeholder. Clients that list agy's built-in Gemini models (Orca's
+  Antigravity chat) send model ids such as `gemini-3.1-pro-preview`; the
+  bridge maps those to the Go model configured for Antigravity's `go` link
+  (`plugpanel model antigravity go <slug>`), while real Go model ids pass
+  through. `--port`, `--target` and `--credential` override the defaults.
+  With `--wrap`, `agy` as well as `antigravity` is wrapped.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to
