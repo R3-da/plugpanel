@@ -16,7 +16,7 @@ use crate::util::{expand, process_env, shell_split};
 use crate::{bail, Error, Result, VERSION};
 
 const USAGE: &str = "usage: plugpanel [-h] [--version] [--catalog CATALOG] \
-{status,use,run,key,login,providers,models,model,catalog,init,doctor,install-shims,ui,uninstall-shims} ...";
+{status,use,run,key,login,providers,models,model,catalog,init,doctor,install-shims,ui,uninstall-shims,bridge} ...";
 
 const HELP: &str = "\
 Switch coding-agent harnesses between subscriptions and API providers.
@@ -41,6 +41,10 @@ commands:
                                create ccuse, cxuse, claude-go, codex-or, ...
   ui [--port PORT] [--no-open] open the routing page in your browser
   uninstall-shims [--dir DIR]  remove commands created by install-shims
+  bridge [--port N] [--target URL] [--credential NAME]
+                               run a loopback bridge from a Gemini-API client to
+                               OpenCode Go (default 127.0.0.1:48721); the key comes
+                               from the catalog credential, not the client
 
 options:
   -h, --help                   show this help message and exit
@@ -238,6 +242,34 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
             println!("removed {} plugpanel commands from {}", removed.len(), directory.display());
             0
         }
+        "bridge" => {
+            let (_, values) = split_flags(&rest, &[], &["--port", "--target", "--credential"])?;
+            let port: u16 = match values.get("--port") {
+                Some(text) => text
+                    .parse()
+                    .map_err(|_| Error(format!("argument --port: invalid int value: '{text}'")))?,
+                None => 48721,
+            };
+            let target = values
+                .get("--target")
+                .cloned()
+                .unwrap_or_else(|| "https://opencode.ai/inference/go/google".into());
+            let credential = values.get("--credential").cloned().unwrap_or_else(|| "opencode-go".into());
+            let session: String = crate::util::random_bytes(12)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let config = crate::gemini_bridge::Config {
+                target,
+                session: format!("ses_plugpanel_{session}"),
+                credential: (!credential.is_empty()).then_some(credential),
+            };
+            crate::gemini_bridge::serve(port, config, |bound| {
+                println!("plugpanel bridge: http://127.0.0.1:{bound}");
+                std::io::stdout().flush().ok();
+            })?;
+            0
+        }
         "ui" => {
             let (flags, values) = split_flags(&rest, &["--no-open"], &["--port"])?;
             let port: u16 = match values.get("--port") {
@@ -253,7 +285,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
         other => {
             return Ok(Outcome::Usage(Usage(format!(
                 "argument command: invalid choice: '{other}' (choose from 'status', 'use', 'run', 'key', 'login', \
-'providers', 'models', 'model', 'catalog', 'init', 'doctor', 'install-shims', 'ui', 'uninstall-shims')"
+'providers', 'models', 'model', 'catalog', 'init', 'doctor', 'install-shims', 'ui', 'uninstall-shims', 'bridge')"
             ))))
         }
     };

@@ -1234,20 +1234,22 @@ impl<'a> Tool<'a> {
         let uses_go = truthy(spec.get("go_bridge"));
         let state_path = self.antigravity_state_path();
         if uses_go {
-            // Go is a plugpanel launch mode: settings.json stays as the user
-            // has it (Google account), except for cleaning entries an older
-            // plugpanel wrote for Go.
+            // Api-key mode so Orca, the IDE and raw `agy` (with the bridge env
+            // set) use the custom Go models; the state file records the mode
+            // for plugpanel's own status and launches.
             let mut settings = read_json(&path, false)?;
             let go_slugs = self.antigravity_go_slugs();
-            let removed = Self::antigravity_strip_go_models(&mut settings, &go_slugs);
-            let legacy = removed && str_of(&settings, "modelProvider") == Some("gemini");
-            if legacy {
-                settings.shift_remove("modelProvider");
-                settings.shift_remove("model");
+            let mut custom_config = object(settings.get("customModelsConfig"));
+            let mut custom_models = object(custom_config.get("customModels"));
+            custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
+            for (key, value) in self.antigravity_go_models() {
+                custom_models.insert(key, value);
             }
-            if removed || legacy {
-                write_json(&path, &settings)?;
-            }
+            custom_config.insert("customModels".into(), Value::Object(custom_models));
+            settings.insert("customModelsConfig".into(), Value::Object(custom_config));
+            settings.insert("modelProvider".into(), Value::String("gemini".into()));
+            settings.shift_remove("model");
+            write_json(&path, &settings)?;
             crate::files::atomic_write(&state_path, "go\n")?;
             return Ok(format!(
                 "antigravity: go ({}, {})",

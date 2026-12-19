@@ -141,6 +141,90 @@ fn use_can_pick_the_model_in_one_step() {
     assert_eq!(settings["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "kimi-k3");
 }
 
+#[test]
+fn bridge_command_uses_the_catalog_key_and_rewrites_requests() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let home = Home::new();
+    // Fake upstream: records the request and answers with an SSE frame.
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let upstream = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let seen_clone = seen.clone();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut data = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let mut expected = None;
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buffer[..read]);
+                if expected.is_none() {
+                    if let Some(position) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&data[..position]).into_owned();
+                        let length = head
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())
+                                    .flatten()
+                            })
+                            .unwrap_or(0);
+                        expected = Some(position + 4 + length);
+                    }
+                }
+                if expected.is_some_and(|total| data.len() >= total) {
+                    break;
+                }
+            }
+            *seen_clone.lock().unwrap() = String::from_utf8_lossy(&data).into_owned();
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 12\r\n\r\ndata: {}\n\n",
+            );
+        }
+    });
+    let mut child = home
+        .command(
+            &["bridge", "--port", "0", "--target", &format!("http://127.0.0.1:{upstream}")],
+            &[("OPENCODE_GO_API_KEY", "real-go-key-1234")],
+        )
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let port: u16 = line
+        .trim()
+        .rsplit(':')
+        .next()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or_else(|| panic!("no port in {line:?}"));
+    // The client's x-goog-api-key is only a placeholder (Orca's case).
+    let body = r#"{"contents":[{"role":"model","parts":[{"functionResponse":{"name":"x","response":{}}}]}]}"#;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "POST /v1beta/models/deepseek-v4.1-flash:streamGenerateContent?alt=sse HTTP/1.1\r\nHost: 127.0.0.1\r\nx-goog-api-key: placeholder\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(response.contains("data: {}"), "{response}");
+    let request = seen.lock().unwrap().clone();
+    let lower = request.to_ascii_lowercase();
+    assert!(lower.contains("x-goog-api-key: real-go-key-1234"), "{request}");
+    assert!(lower.contains("x-opencode-session: ses_plugpanel_"), "{request}");
+    let sent: Value = serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(sent["contents"][0]["role"], "user");
+}
+
 // --- renaming from harness-bridge ------------------------------------------
 
 #[test]
@@ -517,6 +601,7 @@ fn install_and_uninstall_shims() {
         "opencode",
         "aguse",
         "antigravity",
+        "agy",
         "antigravity-google",
         "antigravity-gemini",
         "antigravity-go",

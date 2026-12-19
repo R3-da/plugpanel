@@ -420,6 +420,8 @@ wireApi = "completions"
 [tools.antigravity]
 label = "Antigravity"
 binary = "antigravity"
+# With --wrap, take over both the long name and the vendor's `agy`.
+wrap_names = ["antigravity", "agy"]
 subscription = "google"
 login = ["login"]
 login_status = ["login", "--status"]

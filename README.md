@@ -348,19 +348,30 @@ What each permanent switch edits, and the traps it handles:
   `... google` adds Gemini Helium and the Orchestrator rows.
 - **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`,
   `antigravity-go`). Go serves every Go text model on a Gemini-compatible
-  endpoint, which Antigravity can use through a loopback bridge plugpanel
-  starts for the launch: it adds the `x-opencode-session` header Go requires,
-  moves function responses onto a `user` turn (Go's translator rejects them on
-  a `model` turn), and streams answers back untouched. `GOOGLE_GEMINI_BASE_URL`
-  points at the bridge, `GEMINI_API_KEY` carries the Go key (credential
-  `opencode-go`), and `--settings` supplies Go's models as Antigravity custom
-  models so `--model <slug>` works. Go mode is kept in plugpanel's own state
-  file (`~/.config/plugpanel/antigravity.state`): `settings.json` stays on the
-  signed-in Google account, so raw `agy`, the Antigravity IDE and Orca's
-  Antigravity chat keep working. Go mode therefore works through the
-  `antigravity` wrapper and `antigravity-go` only. An older plugpanel wrote
-  Go's custom models and `modelProvider` into `settings.json`; the next
-  `aguse go` or any other Antigravity switch cleans them back out.
+  endpoint, which Antigravity can use through a loopback bridge: it adds the
+  `x-opencode-session` header Go requires, moves function responses onto a
+  `user` turn (Go's translator rejects them on a `model` turn), and streams
+  answers back untouched. `antigravity go` writes `modelProvider: "gemini"`
+  plus Go's models as `customModelsConfig` entries into `settings.json`
+  (keeping your own entries; leaving `model` out because Antigravity cannot
+  resolve custom labels there) and records the mode in
+  `~/.config/plugpanel/antigravity.state`. The `antigravity` wrapper and
+  `antigravity-go` start a bridge for their own launch, so they need no
+  daemon. For clients that run `agy` directly — **Orca's Antigravity chat**,
+  the IDE, other GUIs — run the persistent bridge:
+
+  ```sh
+  plugpanel bridge                 # 127.0.0.1:48721 -> OpenCode Go's Gemini endpoint
+  export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:48721
+  export GEMINI_API_KEY=plugpanel-bridge   # placeholder; the bridge resolves
+                                           # the catalog's opencode-go key itself
+  ```
+
+  With those two variables (and Orca set to its Gemini API-key auth method)
+  Go mode works there too. `plugpanel bridge` resolves the OpenCode Go key
+  from the catalog (`opencode-go`) on every request, so the client only sends
+  a placeholder. `--port`, `--target` and `--credential` override the
+  defaults. With `--wrap`, `agy` as well as `antigravity` is wrapped.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
   to OpenCode Go or OpenRouter also adds that provider and model to

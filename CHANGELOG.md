@@ -16,12 +16,15 @@ plugpanel writes may change between minor versions.
 - **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`): Go serves its
   text models on a Gemini-compatible endpoint; a loopback bridge in plugpanel
   adds the `x-opencode-session` header Go requires, normalises function
-  responses to a `user` turn, and forwards streaming answers. Go's models are
-  passed as Antigravity custom models (`--settings`), and Go mode lives in
-  plugpanel's own state file (`~/.config/plugpanel/antigravity.state`) rather
-  than in Antigravity's `settings.json` — that stays on the Google account so
-  raw `agy`, the IDE and Orca's Antigravity chat keep working. Works through
-  the `antigravity` wrapper and one-shots.
+  responses to a `user` turn, and forwards streaming answers. `antigravity go`
+  writes api-key mode (`modelProvider: "gemini"`) and Go's `customModelsConfig`
+  into `settings.json` and records the mode in
+  `~/.config/plugpanel/antigravity.state`; the wrapper and `antigravity-go`
+  start a bridge per launch. `plugpanel bridge` runs a persistent bridge on
+  `127.0.0.1:48721` for clients that call `agy` directly (Orca's Antigravity
+  chat, the IDE): it resolves the `opencode-go` credential itself and only
+  needs `GOOGLE_GEMINI_BASE_URL` and a placeholder `GEMINI_API_KEY` from the
+  client. `--wrap` now also wraps `agy`.
 - **Model lists now come from the provider.** `plugpanel models` asks each
   provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and

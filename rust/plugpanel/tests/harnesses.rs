@@ -751,7 +751,7 @@ fn antigravity_one_shot_overrides_settings_and_injects_key() {
 }
 
 #[test]
-fn antigravity_go_mode_leaves_settings_on_the_google_account() {
+fn antigravity_go_mode_writes_api_key_settings_and_state() {
     let home = Home::new();
     home.write_json(
         ".gemini/antigravity-cli/settings.json",
@@ -761,15 +761,17 @@ fn antigravity_go_mode_leaves_settings_on_the_google_account() {
         }),
     );
     home.ok(&["use", "antigravity", "go"]);
-    // Go is plugpanel-side state: settings.json stays on Google sign-in, so
-    // raw agy and Orca's Antigravity chat keep working.
+    // Api-key mode in settings.json so Orca/IDE/raw agy see Go's models; the
+    // state file records the mode for plugpanel.
     let settings = home.read_json(".gemini/antigravity-cli/settings.json");
-    assert!(settings.get("modelProvider").is_none());
+    assert_eq!(settings["modelProvider"], "gemini");
     assert!(settings.get("model").is_none());
     assert_eq!(settings["showThinking"], true);
-    assert!(settings["customModelsConfig"]["customModels"].get("deepseek-v4.1-flash").is_none());
-    assert!(settings["customModelsConfig"]["customModels"].get("mine").is_some());
-    assert!(home.ok(&["use", "antigravity"]).contains("go"));
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert_eq!(custom["deepseek-v4.1-flash"]["modelName"], "gemini-api://deepseek-v4.1-flash");
+    assert_eq!(custom["kimi-k3"]["modelId"], "kimi-k3");
+    assert!(custom.get("mine").is_some());
+    assert!(home.exists(".config/plugpanel/antigravity.state"));
     let status = home.status("antigravity");
     assert_eq!(status.provider.as_deref(), Some("go"));
     assert_eq!(status.detail, "deepseek-v4.1-flash");
@@ -778,19 +780,23 @@ fn antigravity_go_mode_leaves_settings_on_the_google_account() {
     home.ok(&["model", "antigravity", "go", "kimi-k3"]);
     assert_eq!(home.status("antigravity").detail, "kimi-k3");
 
-    // Switching to Gemini writes settings normally and leaves Go mode.
+    // Switching to Gemini keeps api-key mode, refreshes the built-in model
+    // and removes Go's custom entries while keeping the user's.
     home.ok(&["use", "antigravity", "gemini"]);
     let settings = home.read_json(".gemini/antigravity-cli/settings.json");
     assert_eq!(settings["modelProvider"], "gemini");
     assert_eq!(settings["model"], "Gemini 4 Neon (High)");
+    assert!(settings["customModelsConfig"]["customModels"].get("deepseek-v4.1-flash").is_none());
     assert!(settings["customModelsConfig"]["customModels"].get("mine").is_some());
+    assert!(!home.exists(".config/plugpanel/antigravity.state"));
     assert_eq!(home.status("antigravity").provider.as_deref(), Some("gemini"));
 }
 
 #[test]
 fn antigravity_go_mode_cleans_up_legacy_settings() {
     // An older plugpanel wrote Go's custom models and modelProvider into
-    // settings.json; switching to Go again migrates that back to Google.
+    // settings.json with no state file; status still reports Go and the next
+    // switch keeps the freshest entries.
     let home = Home::new();
     let settings = json!({
         "modelProvider": "gemini",
@@ -806,9 +812,10 @@ fn antigravity_go_mode_cleans_up_legacy_settings() {
     });
     home.write_json(".gemini/antigravity-cli/settings.json", settings);
     assert_eq!(home.status("antigravity").provider.as_deref(), Some("go"));
-    home.ok(&["use", "antigravity", "go"]);
+    home.ok(&["use", "antigravity", "google"]);
     let settings = home.read_json(".gemini/antigravity-cli/settings.json");
     assert!(settings.get("modelProvider").is_none());
+    assert_eq!(settings["model"], "Gemini Helium (High)");
     assert!(settings["customModelsConfig"]["customModels"].get("deepseek-v4.1-flash").is_none());
     assert!(settings["customModelsConfig"]["customModels"].get("mine").is_some());
 }

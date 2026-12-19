@@ -117,11 +117,19 @@ pub fn plan(catalog: &Catalog, tools: &[String], wrap: bool) -> Vec<Shim> {
             }
         }
         if wrap {
-            shims.push(Shim {
-                name: prefix.clone(),
-                args: vec!["run".into(), tool.clone(), "default".into()],
-                passthrough_sep: true,
-            });
+            let wrap_names: Vec<String> = spec
+                .get("wrap_names")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .filter(|v: &Vec<String>| !v.is_empty())
+                .unwrap_or_else(|| vec![prefix.clone()]);
+            for name in wrap_names {
+                shims.push(Shim {
+                    name,
+                    args: vec!["run".into(), tool.clone(), "default".into()],
+                    passthrough_sep: true,
+                });
+            }
         }
     }
     shims

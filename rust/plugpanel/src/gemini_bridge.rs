@@ -20,25 +20,54 @@ use crate::{Error, Result};
 const MAX_HEAD: usize = 64 * 1024;
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
-/// Start a bridge to `target_base` (for example
-/// `https://opencode.ai/inference/go/google`) on a random loopback port.
+/// One bridge's upstream and session. With `credential`, the bridge resolves
+/// that catalog credential on each request and replaces the client's
+/// `x-goog-api-key` (a placeholder for Orca/IDE clients); without it the
+/// client's key is forwarded as-is (plugpanel launches inject the real key).
+pub struct Config {
+    pub target: String,
+    pub session: String,
+    pub credential: Option<String>,
+}
+
+/// Start a bridge on a random loopback port; returns the port.
 pub fn start(target_base: &str, session: &str) -> Result<u16> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|error| Error(format!("gemini bridge: cannot listen: {error}")))?;
+    let config = Config {
+        target: target_base.trim_end_matches('/').to_string(),
+        session: session.to_string(),
+        credential: None,
+    };
+    let listener = bind(0)?;
     let port = listener.local_addr().map_err(|error| Error(format!("gemini bridge: {error}")))?.port();
-    let target = Arc::new(target_base.trim_end_matches('/').to_string());
-    let session = Arc::new(session.to_string());
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let target = Arc::clone(&target);
-            let session = Arc::clone(&session);
-            thread::spawn(move || {
-                let _ = handle(stream, &target, &session);
-            });
-        }
-    });
+    let config = Arc::new(config);
+    thread::spawn(move || accept_loop(listener, config));
     Ok(port)
+}
+
+/// Serve on `port` (0 picks a free one) until the process exits; `on_listen`
+/// gets the bound port before the first request. Used by `plugpanel bridge`.
+pub fn serve(port: u16, config: Config, on_listen: impl FnOnce(u16)) -> Result<()> {
+    let listener = bind(port)?;
+    let bound = listener.local_addr().map_err(|error| Error(format!("gemini bridge: {error}")))?.port();
+    on_listen(bound);
+    let config = Arc::new(config);
+    accept_loop(listener, config);
+    Ok(())
+}
+
+fn bind(port: u16) -> Result<TcpListener> {
+    TcpListener::bind(("127.0.0.1", port))
+        .map_err(|error| Error(format!("gemini bridge: cannot listen on 127.0.0.1:{port}: {error}")))
+}
+
+fn accept_loop(listener: TcpListener, config: Arc<Config>) {
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        let config = Arc::clone(&config);
+        thread::spawn(move || {
+            let _ = handle(stream, &config);
+        });
+    }
 }
 
 struct Request {
@@ -54,31 +83,43 @@ impl Request {
     }
 }
 
-fn handle(mut client: TcpStream, target: &str, session: &str) -> std::io::Result<()> {
+fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
     let Some(request) = read_request(&mut client) else { return Ok(()) };
     if request.method != "POST" {
         return respond(&mut client, 404, "application/json", br#"{"error":{"message":"not found"}}"#);
     }
-    let Some(key) = request.header("x-goog-api-key").filter(|key| !key.is_empty()) else {
-        return respond(
-            &mut client,
-            401,
-            "application/json",
-            br#"{"error":{"message":"missing x-goog-api-key"}}"#,
-        );
+    let key = match &config.credential {
+        Some(credential) => match resolve_credential(credential) {
+            Ok(key) => key,
+            Err(error) => {
+                let body = serde_json::json!({"error": {"message": error.0}}).to_string();
+                return respond(&mut client, 500, "application/json", body.as_bytes());
+            }
+        },
+        None => match request.header("x-goog-api-key").filter(|key| !key.is_empty()) {
+            Some(key) => key.to_string(),
+            None => {
+                return respond(
+                    &mut client,
+                    401,
+                    "application/json",
+                    br#"{"error":{"message":"missing x-goog-api-key"}}"#,
+                );
+            }
+        },
     };
     let content_type = request.header("content-type").unwrap_or("application/json");
     let body = rewrite_body(&request.body);
-    let url = format!("{target}{}", request.path);
+    let url = format!("{}{}", config.target, request.path);
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(600))
         .build();
     let result = agent
         .post(&url)
-        .set("x-goog-api-key", key)
+        .set("x-goog-api-key", &key)
         .set("content-type", content_type)
-        .set("x-opencode-session", session)
+        .set("x-opencode-session", &config.session)
         .send_bytes(&body);
     match result {
         Ok(response) => stream_response(&mut client, response),
@@ -93,6 +134,12 @@ fn handle(mut client: TcpStream, target: &str, session: &str) -> std::io::Result
             respond(&mut client, 502, "application/json", message.to_string().as_bytes())
         }
     }
+}
+
+fn resolve_credential(name: &str) -> Result<String> {
+    let catalog = crate::catalog::Catalog::load(None)?;
+    let (key, tried) = crate::credentials::resolve(&catalog, name, &crate::util::process_env())?;
+    key.ok_or_else(|| Error(format!("bridge: no {name} key found (tried {})", tried.join("; "))))
 }
 
 fn stream_response(client: &mut TcpStream, response: ureq::Response) -> std::io::Result<()> {
