@@ -761,19 +761,19 @@ fn antigravity_go_mode_writes_api_key_settings_and_state() {
         }),
     );
     home.ok(&["use", "antigravity", "go"]);
-    // Api-key mode in both the CLI and desktop app settings files so they
-    // both see Go's models and select the configured Go model; the state file
-    // records the mode for plugpanel.
-    for file in [".gemini/antigravity-cli/settings.json", ".gemini/antigravity/settings.json"] {
-        let settings = home.read_json(file);
-        assert_eq!(settings["modelProvider"], "gemini", "{file}");
-        assert_eq!(settings["model"], "deepseek-v4.1-flash", "{file}");
-        let custom = &settings["customModelsConfig"]["customModels"];
-        assert_eq!(custom["deepseek-v4.1-flash"]["modelName"], "gemini-api://deepseek-v4.1-flash");
-        assert_eq!(custom["kimi-k3"]["modelId"], "kimi-k3");
-        assert!(custom.get("mine").is_some() || file.contains("/antigravity/settings"));
-    }
-    assert_eq!(home.read_json(".gemini/antigravity-cli/settings.json")["showThinking"], true);
+    // Api-key mode in the CLI settings file so the CLI sees Go's models and
+    // selects the configured Go model; the state file records the mode for
+    // plugpanel. Any app settings we wrote earlier are removed so Gemini.app
+    // stays on its working Google account.
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(settings["model"], "deepseek-v4.1-flash");
+    assert_eq!(settings["showThinking"], true);
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert_eq!(custom["deepseek-v4.1-flash"]["modelName"], "gemini-api://deepseek-v4.1-flash");
+    assert_eq!(custom["kimi-k3"]["modelId"], "kimi-k3");
+    assert!(custom.get("mine").is_some());
+    assert!(!home.exists(".gemini/antigravity/settings.json"));
     assert!(home.exists(".config/plugpanel/antigravity.state"));
     let status = home.status("antigravity");
     assert_eq!(status.provider.as_deref(), Some("go"));
@@ -782,7 +782,7 @@ fn antigravity_go_mode_writes_api_key_settings_and_state() {
     // Picking another Go model for the link applies at once.
     home.ok(&["model", "antigravity", "go", "kimi-k3"]);
     assert_eq!(home.status("antigravity").detail, "kimi-k3");
-    assert_eq!(home.read_json(".gemini/antigravity/settings.json")["model"], "kimi-k3");
+    assert_eq!(home.read_json(".gemini/antigravity-cli/settings.json")["model"], "kimi-k3");
 
     // Switching to Gemini keeps api-key mode, refreshes the built-in model
     // and removes Go's custom entries while keeping the user's.

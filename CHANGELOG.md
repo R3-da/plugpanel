@@ -41,10 +41,12 @@ plugpanel writes may change between minor versions.
   remaining permission requests when selected. Go mode writes its settings to
   both `~/.gemini/antigravity-cli/settings.json` and the desktop app's
   `~/.gemini/antigravity/settings.json` (including the selected model), and
-  switching to Google or Gemini cleans both. The bridge answers Gemini
-  `GET .../models` discovery with the catalog's Go models so Gemini.app's
-  Antigravity model picker loads instead of spinning forever. `--wrap` now
-  also wraps `agy`.
+  switching to Google or Gemini cleans it. Go mode does not put Gemini.app's
+  Antigravity panel into API-key mode (it cannot use a custom Gemini base URL
+  there and would spin on "Loading models..."); stale app settings are removed
+  so it stays on the Google account. The bridge answers Gemini
+  `GET .../models` discovery with the catalog's Go models. `--wrap` now also
+  wraps `agy`.
 - **Model lists now come from the provider.** `plugpanel models` asks each
   provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and

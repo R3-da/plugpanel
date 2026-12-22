@@ -1261,32 +1261,33 @@ impl<'a> Tool<'a> {
         let state_path = self.antigravity_state_path();
         let go_slugs = self.antigravity_go_slugs();
         if uses_go {
-            // Go mode writes its models to both Antigravity's settings files:
-            // the CLI reads `antigravity-cli/settings.json`, the Gemini app's
-            // Antigravity panel reads `antigravity/settings.json`. Both get
-            // api-key mode, the selected Go model and Go's custom models.
-            let model = str_of(spec, "model").filter(|model| !model.is_empty()).map(String::from);
-            for target in [path.clone(), self.antigravity_app_config_path()] {
-                let mut settings = read_json(&target, false)?;
-                let mut custom_config = object(settings.get("customModelsConfig"));
-                let mut custom_models = object(custom_config.get("customModels"));
-                custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
-                for (key, value) in self.antigravity_go_models() {
-                    custom_models.insert(key, value);
-                }
-                custom_config.insert("customModels".into(), Value::Object(custom_models));
-                settings.insert("customModelsConfig".into(), Value::Object(custom_config));
-                settings.insert("modelProvider".into(), Value::String("gemini".into()));
-                match &model {
-                    Some(model) => {
-                        settings.insert("model".into(), Value::String(model.clone()));
-                    }
-                    None => {
-                        settings.shift_remove("model");
-                    }
-                }
-                write_json(&target, &settings)?;
+            // Go mode writes its api-key settings to the CLI settings file:
+            // modelProvider gemini, the selected Go model and Go's custom
+            // models. The Gemini app's Antigravity panel does not honour a
+            // custom Gemini base URL the way the CLI does; putting it in
+            // api-key mode there leaves it stuck on "Loading models...", so
+            // remove any app settings we may have written and let the app stay
+            // on its Google account.
+            let _ = std::fs::remove_file(self.antigravity_app_config_path());
+            let mut settings = read_json(&path, false)?;
+            let mut custom_config = object(settings.get("customModelsConfig"));
+            let mut custom_models = object(custom_config.get("customModels"));
+            custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
+            for (key, value) in self.antigravity_go_models() {
+                custom_models.insert(key, value);
             }
+            custom_config.insert("customModels".into(), Value::Object(custom_models));
+            settings.insert("customModelsConfig".into(), Value::Object(custom_config));
+            settings.insert("modelProvider".into(), Value::String("gemini".into()));
+            match str_of(spec, "model").filter(|model| !model.is_empty()) {
+                Some(model) => {
+                    settings.insert("model".into(), Value::String(model.to_string()));
+                }
+                None => {
+                    settings.shift_remove("model");
+                }
+            }
+            write_json(&path, &settings)?;
             crate::files::atomic_write(&state_path, "go\n")?;
             return Ok(format!(
                 "antigravity: go ({}, {})",
