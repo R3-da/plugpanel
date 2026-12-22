@@ -11,6 +11,12 @@ plugpanel writes may change between minor versions.
 
 ### Changed
 
+- **Claude Code support is CLI-only.** Documented that plugpanel configures
+  Claude Code's `~/.claude/settings.json` (the `claude` CLI and clients that
+  read it), and that the Claude desktop app is not supported for routing or
+  OpenCode Go: its model picker shows Anthropic's own account/plan models.
+  OpenCode Go serves only `claude-haiku-5-5` among Claude models.
+
 - **New Plugpanel logo and icon set.** The routing page favicon and header
   mark, README logo, desktop app icons (PNG, ICNS, ICO), menu-bar tray glyph
   and documentation media now use the new P-shaped plug mark and brand

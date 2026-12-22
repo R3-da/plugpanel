@@ -282,6 +282,15 @@ so they store the bare command name instead.
 
 What each permanent switch edits, and the traps it handles:
 
+> [!IMPORTANT]
+> **Claude Code support is CLI-only.** plugpanel configures Claude Code's
+> `settings.json` (`~/.claude/settings.json`), which the `claude` CLI and
+> clients that read that file use. **The Claude desktop app is not supported**
+> for routing or OpenCode Go: its model picker is Anthropic's own account/plan
+> list (Fable, Opus, Sonnet, Haiku with Upgrade badges) and is not driven by
+> plugpanel's catalog. Of the Claude models in that picker, OpenCode Go serves
+> only `claude-haiku-5-5`.
+
 - **Claude Code**. Edits `settings.json` (`$CLAUDE_CONFIG_DIR`, default
   `~/.claude`): sets the `env` block (base URL and model tiers) and
   `apiKeyHelper`, so the VS Code extension and other bundled binaries get the
