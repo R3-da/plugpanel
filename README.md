@@ -355,14 +355,11 @@ What each permanent switch edits, and the traps it handles:
   the selected Go model, and Go's models as `customModelsConfig` entries into
   `~/.gemini/antigravity-cli/settings.json` for the CLI (keeping your own
   entries), and records the mode in `~/.config/plugpanel/antigravity.state`.
-  The Gemini app's Antigravity panel cannot point at a custom Gemini base URL
-  in API-key mode, so Go mode leaves its settings on the Google account and
-  removes any stale `~/.gemini/antigravity/settings.json` override. Switching
-  back to Google or Gemini strips the Go entries from the CLI file. The
-  `antigravity` wrapper and
-  `antigravity-go` start a bridge for their own launch, so they need no
-  daemon. For clients that run `agy` directly — **Orca's Antigravity chat**,
-  the IDE, other GUIs — run the persistent bridge:
+  Switching back to Google or Gemini strips the Go entries from the CLI file.
+  The `antigravity` wrapper and `antigravity-go` start a bridge for their own
+  launch, so they need no daemon. For clients that run `agy` directly and
+  honor `GOOGLE_GEMINI_BASE_URL` — **Orca's Antigravity chat**, other ACP
+  clients — run the persistent bridge:
 
   ```sh
   plugpanel bridge                 # 127.0.0.1:48721 -> OpenCode Go's Gemini endpoint
@@ -375,9 +372,17 @@ What each permanent switch edits, and the traps it handles:
   Go mode works there too. `plugpanel bridge` resolves the OpenCode Go key
   from the catalog (`opencode-go`) on every request, so the client only sends
   a placeholder. It also answers Gemini model-list requests
-  (`GET .../models`) with the catalog's Go models, so the Antigravity panel
-  in Gemini.app finishes loading its picker instead of waiting for a list
-  OpenCode Go does not serve. For ACP clients (Orca's Antigravity chat), the `agy` shim
+  (`GET .../models`) with the catalog's Go models for clients that follow the
+  base URL.
+
+  **Not supported: the Antigravity panel inside the Gemini desktop app.**
+  Unlike Codex/ChatGPT desktop, that panel does not honor a custom Gemini
+  base URL in API-key mode: writing `modelProvider: "gemini"` to its
+  `~/.gemini/antigravity/settings.json` leaves it stuck on "Loading
+  models...". Go mode therefore leaves that file on the Google account and
+  removes any stale override, so the panel keeps showing Google-account
+  models; use the Antigravity CLI (`antigravity` / `agy` wrapper) or Orca's
+  Antigravity chat for OpenCode Go. For ACP clients (Orca's Antigravity chat), the `agy` shim
   proxies ACP in Go mode: it advertises the catalog's Go models with their
   names instead of agy's built-in Gemini list, translates a picked Go model
   into one of agy's built-in carrier model families, and the bridge maps the

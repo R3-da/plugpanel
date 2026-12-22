@@ -39,12 +39,12 @@ plugpanel writes may change between minor versions.
   picked Go model. It also offers Orca's "Approve for me" (`auto`) permission
   mode, which agy hides in Gemini API-key mode, and auto-approves agy's
   remaining permission requests when selected. Go mode writes its settings to
-  both `~/.gemini/antigravity-cli/settings.json` and the desktop app's
-  `~/.gemini/antigravity/settings.json` (including the selected model), and
-  switching to Google or Gemini cleans it. Go mode does not put Gemini.app's
-  Antigravity panel into API-key mode (it cannot use a custom Gemini base URL
-  there and would spin on "Loading models..."); stale app settings are removed
-  so it stays on the Google account. The bridge answers Gemini
+  `~/.gemini/antigravity-cli/settings.json` (including the selected model),
+  and switching to Google or Gemini cleans it. **The Antigravity panel in the
+  Gemini desktop app is not supported for OpenCode Go** (it does not honor a
+  custom Gemini base URL in API-key mode and would spin on "Loading
+  models..."); stale `~/.gemini/antigravity/settings.json` is removed so the
+  panel stays on the Google account. The bridge answers Gemini
   `GET .../models` discovery with the catalog's Go models. `--wrap` now also
   wraps `agy`.
 - **Model lists now come from the provider.** `plugpanel models` asks each
