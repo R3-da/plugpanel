@@ -23,10 +23,14 @@
 > change their own config formats often. Check `plugpanel status` after
 > upgrading a harness, and expect rough edges.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
-  <img src="docs/assets/screenshot-light.png" alt="plugpanel ui: seven harnesses, including OpenCode, on the left, each plugged into a provider on the right; Kilo is grayed out as not installed">
-</picture>
+<p align="center">
+  <img src="docs/assets/demo.gif" width="880" alt="plugpanel routing page: dragging Codex onto OpenCode Go, then switching Claude Code to OpenRouter">
+</p>
+
+<p align="center">
+  <a href="https://github.com/R3-da/plugpanel/releases"><strong>Download for macOS / Linux</strong></a>
+  &nbsp;·&nbsp; or <code>cargo install --git https://github.com/R3-da/plugpanel plugpanel</code>
+</p>
 
 ```console
 $ plugpanel status
@@ -59,6 +63,40 @@ Each also has its own traps (see [Harness notes](#harness-notes)).
 plugpanel handles all of that from one catalog — it is the patch panel for
 your coding agents: each harness is a cable, each provider a socket, and a
 switch moves the plug and leaves it there.
+
+## FAQ
+
+**Is plugpanel a proxy or a gateway?** No. It does not sit in your model
+traffic: a switch writes the provider settings each harness expects, and a
+one-shot adds flags or environment variables for that process. Everything
+talks to the provider directly. (The one loopback piece is the optional
+bridge for Antigravity on OpenCode Go.)
+
+**Will it overwrite my settings?** It edits only the provider keys listed
+under [Harness notes](#harness-notes); unrelated settings are left alone.
+Writes are atomic, keep file permissions and follow symlinks. Switching a
+harness back to `sub` puts it back on its own subscription; each harness
+note above describes what it adds and what is removed. There is no general
+backup history: keep configs in git or copy a file before switching. For
+commented OpenCode and Kilo JSONC files, plugpanel keeps the original as
+`.bak` before rewriting without comments.
+
+**Where are keys stored?** Keys saved with `plugpanel key set` or the
+routing page go to the macOS Keychain or Linux Secret Service, falling back
+to a `0600` file under `~/.config/plugpanel/keys/` when neither exists.
+Otherwise plugpanel reads the sources you list and never writes keys into
+harness config files; where a tool cannot take an environment variable, its
+config gets a command that calls `plugpanel key <credential>` at request
+time. See [Credentials](#credentials).
+
+**Which apps are supported?** Codex works in the CLI, TUI and ChatGPT
+desktop app. Claude Code is CLI-only (the Claude desktop app is not
+supported), and Antigravity is CLI-only (the Antigravity panel in the Gemini
+desktop app is not supported). See [Harness notes](#harness-notes).
+
+**Is it stable?** It is alpha. Commands, catalog format and written files
+can change, and harnesses change their config formats often. Run
+`plugpanel doctor` and `plugpanel status` after upgrades.
 
 ## Install
 
@@ -204,7 +242,10 @@ removes files that plugpanel wrote.
 plugpanel ui            # opens the routing page in your browser
 ```
 
-![Dragging Codex onto OpenCode Go, then clicking Claude Code and OpenRouter](docs/assets/demo.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
+  <img src="docs/assets/screenshot-light.png" alt="plugpanel routing UI: seven harnesses, including OpenCode, on the left, each plugged into a provider on the right; Kilo is grayed out as not installed">
+</picture>
 
 Your harnesses are listed on the left and providers on the right, with a
 line for each current route. Drag a harness onto a provider, or click one

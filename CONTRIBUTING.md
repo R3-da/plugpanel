@@ -70,6 +70,9 @@ from a throwaway demo home, never your real setup. After a visible UI change, re
 nix develop .#media -c python scripts/capture_media.py
 ```
 
+Refresh `docs/assets/social-preview.png` (1280×640) too when the routing UI or
+tagline changes; it is the image uploaded under Settings → Social preview.
+
 ## Changes
 
 - Behaviour users can see gets a black-box test in `rust/plugpanel/tests`
