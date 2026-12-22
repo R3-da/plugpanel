@@ -351,11 +351,13 @@ What each permanent switch edits, and the traps it handles:
   endpoint, which Antigravity can use through a loopback bridge: it adds the
   `x-opencode-session` header Go requires, moves function responses onto a
   `user` turn (Go's translator rejects them on a `model` turn), and streams
-  answers back untouched. `antigravity go` writes `modelProvider: "gemini"`
-  plus Go's models as `customModelsConfig` entries into `settings.json`
-  (keeping your own entries; leaving `model` out because Antigravity cannot
-  resolve custom labels there) and records the mode in
-  `~/.config/plugpanel/antigravity.state`. The `antigravity` wrapper and
+  answers back untouched. `antigravity go` writes `modelProvider: "gemini"`,
+  the selected Go model, and Go's models as `customModelsConfig` entries into
+  both Antigravity settings files — `~/.gemini/antigravity-cli/settings.json`
+  for the CLI and `~/.gemini/antigravity/settings.json` for the desktop app's
+  Antigravity panel (keeping your own entries) — and records the mode in
+  `~/.config/plugpanel/antigravity.state`. Switching back to Google or Gemini
+  strips those Go entries from both files. The `antigravity` wrapper and
   `antigravity-go` start a bridge for their own launch, so they need no
   daemon. For clients that run `agy` directly — **Orca's Antigravity chat**,
   the IDE, other GUIs — run the persistent bridge:

@@ -38,7 +38,10 @@ plugpanel writes may change between minor versions.
   model selects a carrier model in agy that the bridge maps back to the
   picked Go model. It also offers Orca's "Approve for me" (`auto`) permission
   mode, which agy hides in Gemini API-key mode, and auto-approves agy's
-  remaining permission requests when selected. `--wrap` now also wraps `agy`.
+  remaining permission requests when selected. Go mode writes its settings to
+  both `~/.gemini/antigravity-cli/settings.json` and the desktop app's
+  `~/.gemini/antigravity/settings.json` (including the selected model), and
+  switching to Google or Gemini cleans both. `--wrap` now also wraps `agy`.
 - **Model lists now come from the provider.** `plugpanel models` asks each
   provider's `/models` endpoint (OpenCode Go with its key, OpenRouter
   publicly), filters out embeddings, `:batch` and image/audio endpoints, and
