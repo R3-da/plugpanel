@@ -42,10 +42,12 @@ $ ccuse sub           # Claude Code back on the Claude subscription
 $ kilo-or             # one Kilo session on OpenRouter; config untouched
 ```
 
-Supported harnesses: **Claude Code**, **Codex** (CLI, TUI and the ChatGPT
-desktop app), **OpenCode**, **Kilo**, **Pi**, **Hermes**, **GitHub Copilot CLI**
-and **Antigravity** (`antigravity` / `agy`). One small native binary (Rust), no
-runtime dependencies.
+Supported harnesses: **Claude Code** (CLI only — the Claude desktop app is not
+supported), **Codex** (CLI, TUI and the ChatGPT desktop app), **OpenCode**,
+**Kilo**, **Pi**, **Hermes**, **GitHub Copilot CLI** and **Antigravity**
+(`antigravity` / `agy`, CLI only — the Antigravity panel in the Gemini desktop
+app is not supported). One small native binary (Rust), no runtime
+dependencies.
 
 ## Why
 
