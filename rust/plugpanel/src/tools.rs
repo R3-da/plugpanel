@@ -1241,6 +1241,13 @@ impl<'a> Tool<'a> {
         crate::util::config_dir().join("antigravity.state")
     }
 
+    /// The Antigravity desktop app (the part of Google's Gemini app) reads its
+    /// settings from the `antigravity` app-data dir, beside the CLI's
+    /// `antigravity-cli` settings file.
+    fn antigravity_app_config_path(&self) -> PathBuf {
+        expand("~/.gemini/antigravity/settings.json")
+    }
+
     fn antigravity_state(&self) -> Option<String> {
         let text = crate::files::read_text(&self.antigravity_state_path()).ok()?;
         let text = text.trim().to_string();
@@ -1252,23 +1259,34 @@ impl<'a> Tool<'a> {
         let spec = self.provider_spec(provider)?;
         let uses_go = truthy(spec.get("go_bridge"));
         let state_path = self.antigravity_state_path();
+        let go_slugs = self.antigravity_go_slugs();
         if uses_go {
-            // Api-key mode so Orca, the IDE and raw `agy` (with the bridge env
-            // set) use the custom Go models; the state file records the mode
-            // for plugpanel's own status and launches.
-            let mut settings = read_json(&path, false)?;
-            let go_slugs = self.antigravity_go_slugs();
-            let mut custom_config = object(settings.get("customModelsConfig"));
-            let mut custom_models = object(custom_config.get("customModels"));
-            custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
-            for (key, value) in self.antigravity_go_models() {
-                custom_models.insert(key, value);
+            // Go mode writes its models to both Antigravity's settings files:
+            // the CLI reads `antigravity-cli/settings.json`, the Gemini app's
+            // Antigravity panel reads `antigravity/settings.json`. Both get
+            // api-key mode, the selected Go model and Go's custom models.
+            let model = str_of(spec, "model").filter(|model| !model.is_empty()).map(String::from);
+            for target in [path.clone(), self.antigravity_app_config_path()] {
+                let mut settings = read_json(&target, false)?;
+                let mut custom_config = object(settings.get("customModelsConfig"));
+                let mut custom_models = object(custom_config.get("customModels"));
+                custom_models.retain(|key, value| !Self::antigravity_go_entry(key, value, &go_slugs));
+                for (key, value) in self.antigravity_go_models() {
+                    custom_models.insert(key, value);
+                }
+                custom_config.insert("customModels".into(), Value::Object(custom_models));
+                settings.insert("customModelsConfig".into(), Value::Object(custom_config));
+                settings.insert("modelProvider".into(), Value::String("gemini".into()));
+                match &model {
+                    Some(model) => {
+                        settings.insert("model".into(), Value::String(model.clone()));
+                    }
+                    None => {
+                        settings.shift_remove("model");
+                    }
+                }
+                write_json(&target, &settings)?;
             }
-            custom_config.insert("customModels".into(), Value::Object(custom_models));
-            settings.insert("customModelsConfig".into(), Value::Object(custom_config));
-            settings.insert("modelProvider".into(), Value::String("gemini".into()));
-            settings.shift_remove("model");
-            write_json(&path, &settings)?;
             crate::files::atomic_write(&state_path, "go\n")?;
             return Ok(format!(
                 "antigravity: go ({}, {})",
@@ -1279,7 +1297,6 @@ impl<'a> Tool<'a> {
         // Any other provider leaves Go mode and writes settings.json as usual.
         let _ = std::fs::remove_file(&state_path);
         let mut settings = read_json(&path, false)?;
-        let go_slugs = self.antigravity_go_slugs();
         Self::antigravity_strip_go_models(&mut settings, &go_slugs);
         match str_of(spec, "model_provider") {
             Some(value) if !value.is_empty() => {
@@ -1298,6 +1315,20 @@ impl<'a> Tool<'a> {
             }
         }
         write_json(&path, &settings)?;
+        // Drop the Go-mode app settings we wrote, keeping any keys the app
+        // itself may have added; remove the file when nothing is left.
+        let app_path = self.antigravity_app_config_path();
+        if app_path.exists() {
+            let mut app_settings = read_json(&app_path, false)?;
+            Self::antigravity_strip_go_models(&mut app_settings, &go_slugs);
+            app_settings.shift_remove("modelProvider");
+            app_settings.shift_remove("model");
+            if app_settings.is_empty() {
+                let _ = std::fs::remove_file(&app_path);
+            } else {
+                write_json(&app_path, &app_settings)?;
+            }
+        }
         Ok(format!(
             "antigravity: {provider} ({}, {})",
             str_of(spec, "model").unwrap_or("tool default"),

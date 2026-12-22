@@ -761,16 +761,19 @@ fn antigravity_go_mode_writes_api_key_settings_and_state() {
         }),
     );
     home.ok(&["use", "antigravity", "go"]);
-    // Api-key mode in settings.json so Orca/IDE/raw agy see Go's models; the
-    // state file records the mode for plugpanel.
-    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
-    assert_eq!(settings["modelProvider"], "gemini");
-    assert!(settings.get("model").is_none());
-    assert_eq!(settings["showThinking"], true);
-    let custom = &settings["customModelsConfig"]["customModels"];
-    assert_eq!(custom["deepseek-v4.1-flash"]["modelName"], "gemini-api://deepseek-v4.1-flash");
-    assert_eq!(custom["kimi-k3"]["modelId"], "kimi-k3");
-    assert!(custom.get("mine").is_some());
+    // Api-key mode in both the CLI and desktop app settings files so they
+    // both see Go's models and select the configured Go model; the state file
+    // records the mode for plugpanel.
+    for file in [".gemini/antigravity-cli/settings.json", ".gemini/antigravity/settings.json"] {
+        let settings = home.read_json(file);
+        assert_eq!(settings["modelProvider"], "gemini", "{file}");
+        assert_eq!(settings["model"], "deepseek-v4.1-flash", "{file}");
+        let custom = &settings["customModelsConfig"]["customModels"];
+        assert_eq!(custom["deepseek-v4.1-flash"]["modelName"], "gemini-api://deepseek-v4.1-flash");
+        assert_eq!(custom["kimi-k3"]["modelId"], "kimi-k3");
+        assert!(custom.get("mine").is_some() || file.contains("/antigravity/settings"));
+    }
+    assert_eq!(home.read_json(".gemini/antigravity-cli/settings.json")["showThinking"], true);
     assert!(home.exists(".config/plugpanel/antigravity.state"));
     let status = home.status("antigravity");
     assert_eq!(status.provider.as_deref(), Some("go"));
@@ -779,6 +782,7 @@ fn antigravity_go_mode_writes_api_key_settings_and_state() {
     // Picking another Go model for the link applies at once.
     home.ok(&["model", "antigravity", "go", "kimi-k3"]);
     assert_eq!(home.status("antigravity").detail, "kimi-k3");
+    assert_eq!(home.read_json(".gemini/antigravity/settings.json")["model"], "kimi-k3");
 
     // Switching to Gemini keeps api-key mode, refreshes the built-in model
     // and removes Go's custom entries while keeping the user's.
@@ -788,6 +792,7 @@ fn antigravity_go_mode_writes_api_key_settings_and_state() {
     assert_eq!(settings["model"], "Gemini 4 Neon (High)");
     assert!(settings["customModelsConfig"]["customModels"].get("deepseek-v4.1-flash").is_none());
     assert!(settings["customModelsConfig"]["customModels"].get("mine").is_some());
+    assert!(!home.exists(".gemini/antigravity/settings.json"));
     assert!(!home.exists(".config/plugpanel/antigravity.state"));
     assert_eq!(home.status("antigravity").provider.as_deref(), Some("gemini"));
 }
@@ -811,6 +816,21 @@ fn antigravity_go_mode_cleans_up_legacy_settings() {
         }},
     });
     home.write_json(".gemini/antigravity-cli/settings.json", settings);
+    home.write_json(
+        ".gemini/antigravity/settings.json",
+        json!({
+            "modelProvider": "gemini",
+            "model": "deepseek-v4.1-flash",
+            "customModelsConfig": {"customModels": {
+                "deepseek-v4.1-flash": {
+                    "modelId": "deepseek-v4.1-flash",
+                    "modelName": "gemini-api://deepseek-v4.1-flash",
+                    "label": "deepseek-v4.1-flash",
+                    "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+                },
+            }},
+        }),
+    );
     assert_eq!(home.status("antigravity").provider.as_deref(), Some("go"));
     home.ok(&["use", "antigravity", "google"]);
     let settings = home.read_json(".gemini/antigravity-cli/settings.json");
@@ -818,6 +838,7 @@ fn antigravity_go_mode_cleans_up_legacy_settings() {
     assert_eq!(settings["model"], "Gemini Helium (High)");
     assert!(settings["customModelsConfig"]["customModels"].get("deepseek-v4.1-flash").is_none());
     assert!(settings["customModelsConfig"]["customModels"].get("mine").is_some());
+    assert!(!home.exists(".gemini/antigravity/settings.json"));
 }
 
 #[test]
