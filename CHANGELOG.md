@@ -20,7 +20,10 @@ plugpanel writes may change between minor versions.
 
 ### Added
 
-- **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`): Go serves its
+- **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`):
+  **Antigravity support is CLI-only** — the `antigravity` / `agy` CLI wrapper
+  and ACP clients that launch it (Orca's Antigravity chat); the Antigravity
+  panel in the Gemini desktop app is not supported. Go serves its
   text models on a Gemini-compatible endpoint; a loopback bridge in plugpanel
   adds the `x-opencode-session` header Go requires, normalises function
   responses to a `user` turn, and forwards streaming answers. `antigravity go`

@@ -335,6 +335,13 @@ What each permanent switch edits, and the traps it handles:
   plugins and unrelated settings are preserved. OpenCode Go requires Hermes
   0.21.5 or newer, the first release that sends the `x-opencode-session`
   header.
+> [!IMPORTANT]
+> **Antigravity support is CLI-only.** plugpanel configures the Antigravity
+> CLI (`antigravity` / `agy`, including ACP clients such as Orca's Antigravity
+> chat that launch it). **The Antigravity panel inside the Gemini desktop app
+> is not supported for routing or OpenCode Go** — it does not honor a custom
+> Gemini base URL and stays on its signed-in Google account.
+
 - **Antigravity**. Edits `settings.json` (`~/.gemini/antigravity-cli`):
   `modelProvider` is `"gemini"` for the Gemini API and Go bridge (key in
   `GEMINI_API_KEY`) and removed for the signed-in Google account. `model` is
@@ -375,14 +382,15 @@ What each permanent switch edits, and the traps it handles:
   (`GET .../models`) with the catalog's Go models for clients that follow the
   base URL.
 
-  **Not supported: the Antigravity panel inside the Gemini desktop app.**
-  Unlike Codex/ChatGPT desktop, that panel does not honor a custom Gemini
-  base URL in API-key mode: writing `modelProvider: "gemini"` to its
+  **Only the Antigravity CLI is supported — not the Gemini desktop app.**
+  The Antigravity panel inside the Gemini desktop app does not honor a custom
+  Gemini base URL in API-key mode: writing `modelProvider: "gemini"` to its
   `~/.gemini/antigravity/settings.json` leaves it stuck on "Loading
   models...". Go mode therefore leaves that file on the Google account and
   removes any stale override, so the panel keeps showing Google-account
-  models; use the Antigravity CLI (`antigravity` / `agy` wrapper) or Orca's
-  Antigravity chat for OpenCode Go. For ACP clients (Orca's Antigravity chat), the `agy` shim
+  models. Use the Antigravity CLI (`antigravity` / `agy` wrapper) or Orca's
+  Antigravity chat (which launches the CLI over ACP) for OpenCode Go; the
+  desktop app's Antigravity panel is not a supported surface. For ACP clients (Orca's Antigravity chat), the `agy` shim
   proxies ACP in Go mode: it advertises the catalog's Go models with their
   names instead of agy's built-in Gemini list, translates a picked Go model
   into one of agy's built-in carrier model families, and the bridge maps the
