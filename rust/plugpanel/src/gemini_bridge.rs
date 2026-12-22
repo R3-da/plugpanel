@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::{Error, Result};
 
@@ -91,6 +91,15 @@ impl Request {
 
 fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
     let Some(request) = read_request(&mut client) else { return Ok(()) };
+    let path_only = request.path.split('?').next().unwrap_or("").trim_end_matches('/');
+    if request.method == "GET" && path_only.ends_with("/models") {
+        // Gemini clients (the Antigravity panel in Gemini.app, and ACP
+        // discovery in some builds) ask the Gemini API endpoint for its model
+        // list before showing the picker. Serve the catalog's Go models here
+        // instead of asking OpenCode Go (which has no Gemini models list).
+        let body = model_list_body();
+        return respond(&mut client, 200, "application/json", body.as_bytes());
+    }
     if request.method != "POST" {
         return respond(&mut client, 404, "application/json", br#"{"error":{"message":"not found"}}"#);
     }
@@ -142,6 +151,29 @@ fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
             respond(&mut client, 502, "application/json", message.to_string().as_bytes())
         }
     }
+}
+
+/// A Gemini API `models` list carrying the catalog's OpenCode Go choices.
+fn model_list_body() -> String {
+    let catalog = crate::catalog::Catalog::load(None).ok();
+    let choices: Vec<crate::tools::ModelOption> =
+        catalog.as_ref().map(crate::tools::antigravity_go_choices).unwrap_or_default();
+    let models: Vec<Value> = choices
+        .into_iter()
+        .map(|choice| {
+            json!({
+                "name": format!("models/{}", choice.id),
+                "displayName": choice.label,
+                "description": "OpenCode Go model",
+                "version": "001",
+                "inputTokenLimit": 1048576,
+                "outputTokenLimit": 65536,
+                "supportedGenerationMethods": ["generateContent", "streamGenerateContent"],
+                "thinking": true,
+            })
+        })
+        .collect();
+    json!({"models": models}).to_string()
 }
 
 fn resolve_credential(name: &str) -> Result<String> {
@@ -479,6 +511,26 @@ mod tests {
         let roles: Vec<&str> =
             value["contents"].as_array().unwrap().iter().map(|c| c["role"].as_str().unwrap()).collect();
         assert_eq!(roles, ["user", "model", "user"]);
+    }
+
+    #[test]
+    fn lists_go_models_for_gemini_model_discovery() {
+        let port = start("http://127.0.0.1:1", "ses_test_list").unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(b"GET /v1beta/models?pageSize=100 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        let body = response.split("\r\n\r\n").nth(1).unwrap();
+        let value: Value = serde_json::from_str(body).unwrap();
+        let models = value["models"].as_array().unwrap();
+        assert!(!models.is_empty());
+        assert!(models.iter().any(|model| model["name"] == "models/deepseek-v4.1-flash"));
+        assert!(models.iter().all(|model| model["supportedGenerationMethods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|method| method == "streamGenerateContent")));
     }
 
     #[test]
