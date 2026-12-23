@@ -9,6 +9,50 @@ plugpanel writes may change between minor versions.
 
 ## [Unreleased]
 
+### Added
+
+- **OpenCode API as a provider (`api`)** — the pay-as-you-go OpenCode Console
+  API, alongside OpenCode Go, across all eight harnesses. One credential
+  (`opencode-api`, read from `OPENCODE_API_KEY`, `OPENCODE_ZEN_API_KEY` or
+  OpenCode's stored `opencode` / `opencode-zen` login) and one public
+  `/models` list (`models_auth = "none"`). Aliases: `opencode-api`, `zen`,
+  `console`, `opencode-console`; one-shots: `claude-api`, `codex-api`,
+  `opencode-api`, `antigravity-api`, and so on.
+  - Claude Code uses the Anthropic-compatible endpoint
+    (`https://opencode.ai/inference/anthropic`) with Opus, Sonnet and Haiku
+    model tiers.
+  - Codex gets `model_provider = "opencode"` and an `opencode` table
+    (`OpenCode API`, `https://opencode.ai/inference/openai/v1`, Responses
+    API) in `config.toml`.
+  - OpenCode and Kilo use `opencode/<slug>` model ids and
+    `OPENCODE_API_KEY`.
+  - Pi uses provider `opencode` with `claude-sonnet-5-5`; Hermes uses
+    provider `opencode-zen`; GitHub Copilot CLI adds an `opencode`
+    OpenAI-compatible provider entry (`.../inference/openai/v1`).
+  - Antigravity uses bridge mode (below).
+  OpenCode Go's commands, `opencode` alias, credential and existing
+  Antigravity Go bridge are unchanged.
+- **Provider model lists can be filtered by `type`.** OpenCode's `/models`
+  endpoint returns every modality in one list; plugpanel now drops
+  non-chat entries (`decision`, `embedding`, `image`, `video`,
+  `transcription`, `speech`, `realtime`, plus `audio` and `moderation`)
+  while keeping `chat`, `model` and untagged entries, alongside the
+  existing id and output-modality filters.
+- **Generalized Antigravity bridge** (`antigravity api`, `aguse api`,
+  `antigravity-api`). `plugpanel bridge` takes `--provider NAME` (default
+  `go`; aliases resolve through the catalog) and takes that provider's
+  `bridge_url` and catalog credential unless `--target` or `--credential`
+  are given. A provider's `bridge_auth = "bearer"` sends an
+  `Authorization: Bearer` token upstream (OpenCode API) instead of
+  `x-goog-api-key` (Go); the bridge still adds `x-opencode-session`,
+  normalizes function-response turns and answers `GET .../models` with the
+  active provider's catalog models. `antigravity api` records `api` in
+  `antigravity.state` and its own `customModelsConfig` entries, and the `agy`
+  ACP proxy advertises and maps the active bridged provider's models.
+  Switching among Go, API, Google and Gemini swaps or strips bridged model
+  entries while keeping your own custom models; old Go-only settings are
+  still recognized.
+
 ### Changed
 
 - **Claude Code support is CLI-only.** Documented that plugpanel configures

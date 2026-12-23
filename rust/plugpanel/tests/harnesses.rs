@@ -887,6 +887,337 @@ fn antigravity_lists_models_for_each_mode() {
     let go = home.ok(&["models", "antigravity", "go", "--catalog"]);
     contains(&go, "deepseek-v4.1-flash");
     contains(&go, "kimi-k3");
+    let api = home.ok(&["models", "antigravity", "api", "--catalog"]);
+    contains(&api, "gemini-4-argon");
+    contains(&api, "claude-sonnet-5-5");
+}
+
+// --- OpenCode API ----------------------------------------------------------
+
+#[test]
+fn claude_api_config_and_one_shot() {
+    let home = Home::new();
+    home.ok(&["use", "claude", "api"]);
+    let settings = home.read_json(".claude/settings.json");
+    assert_eq!(
+        settings["env"],
+        json!({
+            "ANTHROPIC_BASE_URL": "https://opencode.ai/inference/anthropic",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5",
+            "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5",
+            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+        })
+    );
+    assert_eq!(settings["apiKeyHelper"], "plugpanel key opencode-api");
+    let status = home.status("claude");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "claude-sonnet-5-5");
+
+    let launch = home.launch_with(
+        &["claude", "api", "-p", "hi"],
+        &[("OPENCODE_API_KEY", "api-secret"), ("ANTHROPIC_API_KEY", "inherited")],
+    );
+    assert_eq!(args_after_bin(&launch), ["-p", "hi"]);
+    assert_eq!(launch.env["ANTHROPIC_AUTH_TOKEN"], "api-secret");
+    assert_eq!(launch.env["ANTHROPIC_BASE_URL"], "https://opencode.ai/inference/anthropic");
+    assert_eq!(launch.env["ANTHROPIC_DEFAULT_OPUS_MODEL"], "claude-opus-5-5");
+    assert_eq!(launch.env["CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"], "1");
+    assert!(launch.unset.contains(&"ANTHROPIC_API_KEY".to_string()));
+}
+
+#[test]
+fn codex_api_switch_and_one_shot() {
+    let home = Home::new();
+    home.write(".codex/config.toml", CODEX_CONFIG);
+    let out = home.ok(&["use", "codex", "api"]);
+    contains(&out, "codex: api (gpt-6.1-sol via opencode");
+    let config = codex(&home);
+    assert_eq!(config["model"].as_str(), Some("gpt-6.1-sol"));
+    assert_eq!(config["model_provider"].as_str(), Some("opencode"));
+    let table = &config["model_providers"]["opencode"];
+    assert_eq!(table["name"].as_str(), Some("OpenCode API"));
+    assert_eq!(table["base_url"].as_str(), Some("https://opencode.ai/inference/openai/v1"));
+    assert_eq!(table["wire_api"].as_str(), Some("responses"));
+    assert_eq!(table["auth"]["command"].as_str(), Some("plugpanel"));
+    let auth_args: Vec<&str> =
+        table["auth"]["args"].as_array().unwrap().iter().map(|value| value.as_str().unwrap()).collect();
+    assert_eq!(auth_args, ["key", "opencode-api"]);
+    let status = home.status("codex");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "gpt-6.1-sol");
+
+    let fresh = Home::new();
+    let launch = fresh.launch_with(&["codex", "api", "exec", "hi"], &[("OPENCODE_API_KEY", "api-key-1234")]);
+    let argv = args_after_bin(&launch);
+    let inline = argv
+        .iter()
+        .find(|a| a.starts_with("model_providers.opencode="))
+        .unwrap_or_else(|| panic!("missing provider table in {argv:?}"));
+    contains(inline, "name = \"OpenCode API\"");
+    contains(inline, "base_url = \"https://opencode.ai/inference/openai/v1\"");
+    contains(inline, "wire_api = \"responses\"");
+    contains(inline, "auth = { command = \"plugpanel\", args = [\"key\", \"opencode-api\"] }");
+    assert!(argv.contains(&"model_provider=opencode"), "{argv:?}");
+    let m = argv.iter().position(|a| *a == "-m").unwrap();
+    assert_eq!(argv[m + 1], "gpt-6.1-sol");
+    assert_eq!(&argv[argv.len() - 2..], ["exec", "hi"]);
+}
+
+#[test]
+fn opencode_and_kilo_api_switch_and_one_shot() {
+    let home = Home::new();
+    home.ok(&["use", "opencode", "api"]);
+    let config = home.read_json(".config/opencode/opencode.jsonc");
+    assert_eq!(config["model"], "opencode/claude-sonnet-5-5");
+    assert_eq!(config["small_model"], "opencode/glm-5.3-flash");
+    let state = home.read_json(".local/state/opencode/model.json");
+    assert_eq!(state["recent"][0], json!({"providerID": "opencode", "modelID": "claude-sonnet-5-5"}));
+    assert!(state["variant"].get("opencode/claude-sonnet-5-5").is_some());
+    let status = home.status("opencode");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "opencode/claude-sonnet-5-5");
+    home.write_json(
+        ".local/share/opencode/auth.json",
+        json!({"opencode": {"type": "api", "key": "api-secret"}}),
+    );
+    let launch = home.launch_with(&["opencode", "api", "run", "x"], &[]);
+    assert_eq!(args_after_bin(&launch), ["run", "x"]);
+    let inline: Value = serde_json::from_str(&launch.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+    assert_eq!(
+        inline,
+        json!({
+            "model": "opencode/claude-sonnet-5-5",
+            "small_model": "opencode/glm-5.3-flash"
+        })
+    );
+    assert_eq!(launch.env["OPENCODE_API_KEY"], "api-secret");
+
+    let kilo = Home::new();
+    kilo.ok(&["use", "kilo", "api"]);
+    let config = kilo.read_json(".config/kilo/kilo.jsonc");
+    assert_eq!(config["model"], "opencode/claude-sonnet-5-5");
+    assert_eq!(config["small_model"], "opencode/glm-5.3-flash");
+    let state = kilo.read_json(".local/state/kilo/model.json");
+    assert_eq!(state["model"]["code"], json!({"providerID": "opencode", "modelID": "claude-sonnet-5-5"}));
+    let status = kilo.status("kilo");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "opencode/claude-sonnet-5-5");
+    kilo.write_json(
+        ".local/share/opencode/auth.json",
+        json!({"opencode": {"type": "api", "key": "api-secret"}}),
+    );
+    let launch = kilo.launch_with(&["kilo", "api", "run", "x"], &[]);
+    assert_eq!(args_after_bin(&launch), ["-m", "opencode/claude-sonnet-5-5", "run", "x"]);
+    assert_eq!(launch.env["OPENCODE_API_KEY"], "api-secret");
+}
+
+#[test]
+fn pi_and_hermes_api_switch_and_one_shot() {
+    let home = Home::new();
+    home.ok(&["use", "pi", "api"]);
+    assert_eq!(
+        home.read_json(".pi/agent/settings.json"),
+        json!({
+            "defaultProvider": "opencode",
+            "defaultModel": "claude-sonnet-5-5",
+            "enabledModels": ["opencode/claude-sonnet-5-5"]
+        })
+    );
+    let status = home.status("pi");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "opencode/claude-sonnet-5-5");
+    // The stored opencode-zen credential fallback reaches Pi as its key.
+    home.write_json(
+        ".local/share/opencode/auth.json",
+        json!({"opencode-zen": {"type": "api", "key": "zen-secret"}}),
+    );
+    let launch = home.launch_with(&["pi", "api"], &[]);
+    assert_eq!(
+        args_after_bin(&launch),
+        [
+            "--provider",
+            "opencode",
+            "--models",
+            "opencode/claude-sonnet-5-5",
+            "--model",
+            "claude-sonnet-5-5",
+            "--api-key",
+            "zen-secret"
+        ]
+    );
+    assert_eq!(launch.env["OPENCODE_API_KEY"], "zen-secret");
+
+    let hermes = Home::new();
+    assert_eq!(hermes.ok(&["use", "hermes", "api"]).trim(), "hermes: api (opencode-zen/claude-sonnet-5-5)");
+    assert_eq!(hermes.read(".hermes/fake/model.provider"), "opencode-zen");
+    assert_eq!(hermes.read(".hermes/fake/model.default"), "claude-sonnet-5-5");
+    let status = hermes.status("hermes");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "opencode-zen/claude-sonnet-5-5");
+    hermes.write_json(
+        ".local/share/opencode/auth.json",
+        json!({"opencode-zen": {"type": "api", "key": "zen-secret"}}),
+    );
+    let launch = hermes.launch_with(&["hermes", "api", "chat"], &[]);
+    assert_eq!(args_after_bin(&launch), ["--provider", "opencode-zen", "-m", "claude-sonnet-5-5", "chat"]);
+    assert_eq!(launch.env["OPENCODE_ZEN_API_KEY"], "zen-secret");
+    assert_eq!(launch.env["OPENCODE_API_KEY"], "zen-secret");
+}
+
+#[test]
+fn copilot_api_switch_and_one_shot() {
+    let home = Home::new();
+    let launch = home.launch_with(&["copilot", "api", "-p", "hi"], &[("OPENCODE_API_KEY", "api-secret")]);
+    assert_eq!(args_after_bin(&launch), ["--model", "opencode/claude-sonnet-5-5", "-p", "hi"]);
+    assert!(!home.exists(".copilot/providers.json"));
+    let registry: Value =
+        serde_json::from_str(&std::fs::read_to_string(&launch.env["COPILOT_PROVIDERS_CONFIG"]).unwrap())
+            .unwrap();
+    assert_eq!(
+        registry["providers"],
+        json!([{
+            "name": "opencode",
+            "type": "openai",
+            "baseUrl": "https://opencode.ai/inference/openai/v1",
+            "wireApi": "completions",
+            "apiKeyCommand": "plugpanel key opencode-api"
+        }])
+    );
+    assert_eq!(registry["models"], json!([{"id": "claude-sonnet-5-5", "provider": "opencode"}]));
+
+    home.ok(&["use", "copilot", "api"]);
+    assert_eq!(home.read_json(".copilot/settings.json")["model"], "opencode/claude-sonnet-5-5");
+    let registry = home.read_json(".copilot/providers.json");
+    assert_eq!(
+        registry["providers"],
+        json!([{
+            "name": "opencode",
+            "type": "openai",
+            "baseUrl": "https://opencode.ai/inference/openai/v1",
+            "wireApi": "completions",
+            "apiKeyCommand": "plugpanel key opencode-api"
+        }])
+    );
+    let status = home.status("copilot");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "opencode/claude-sonnet-5-5");
+}
+
+#[test]
+fn antigravity_api_mode_switches_and_isolates_bridge_models() {
+    let home = Home::new();
+    home.write_json(
+        ".gemini/antigravity-cli/settings.json",
+        json!({
+            "showThinking": true,
+            "customModelsConfig": {"customModels": {"mine": {"modelId": "mine"}}},
+        }),
+    );
+    home.ok(&["use", "antigravity", "go"]);
+    let go_settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert!(go_settings["customModelsConfig"]["customModels"].get("deepseek-v4-pro").is_some());
+    assert!(go_settings["customModelsConfig"]["customModels"].get("claude-sonnet-5-5").is_none());
+
+    let out = home.ok(&["use", "antigravity", "api"]);
+    contains(&out, "antigravity: api (gemini-4-argon, ");
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(settings["model"], "gemini-4-argon");
+    assert_eq!(settings["showThinking"], true);
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert_eq!(custom["gemini-4-argon"]["modelName"], "gemini-api://gemini-4-argon");
+    assert_eq!(custom["claude-sonnet-5-5"]["modelId"], "claude-sonnet-5-5");
+    assert!(custom.get("deepseek-v4-pro").is_none()); // Go-only model stripped
+    assert!(custom.get("mine").is_some());
+    assert_eq!(home.read(".config/plugpanel/antigravity.state"), "api\n");
+    assert!(!home.exists(".gemini/antigravity/settings.json"));
+    let status = home.status("antigravity");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "gemini-4-argon");
+
+    // Picking another API model applies at once.
+    home.ok(&["model", "antigravity", "api", "claude-sonnet-5-5"]);
+    assert_eq!(home.status("antigravity").detail, "claude-sonnet-5-5");
+    assert_eq!(home.read_json(".gemini/antigravity-cli/settings.json")["model"], "claude-sonnet-5-5");
+
+    // Back to Go: API-only entries go, Go's list returns, user models stay.
+    home.ok(&["use", "antigravity", "go"]);
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(settings["model"], "deepseek-v4.1-flash");
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert!(custom.get("claude-sonnet-5-5").is_none());
+    assert!(custom.get("gemini-4-argon").is_none());
+    assert!(custom.get("deepseek-v4-pro").is_some());
+    assert!(custom.get("mine").is_some());
+    assert_eq!(home.read(".config/plugpanel/antigravity.state"), "go\n");
+
+    // Leaving bridge mode strips every bridged provider's entries.
+    home.ok(&["use", "antigravity", "gemini"]);
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert_eq!(settings["model"], "Gemini 4 Neon (High)");
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert!(custom.get("deepseek-v4-pro").is_none());
+    assert!(custom.get("kimi-k3").is_none());
+    assert!(custom.get("mine").is_some());
+    assert!(!home.exists(".config/plugpanel/antigravity.state"));
+    assert_eq!(home.status("antigravity").provider.as_deref(), Some("gemini"));
+}
+
+#[test]
+fn antigravity_api_legacy_settings_are_recognised() {
+    let home = Home::new();
+    home.write_json(
+        ".gemini/antigravity-cli/settings.json",
+        json!({
+            "modelProvider": "gemini",
+            "model": "claude-sonnet-5-5",
+            "customModelsConfig": {"customModels": {
+                "claude-sonnet-5-5": {
+                    "modelId": "claude-sonnet-5-5",
+                    "modelName": "gemini-api://claude-sonnet-5-5",
+                    "label": "claude-sonnet-5-5",
+                    "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+                },
+                "mine": {"modelId": "mine"},
+            }},
+        }),
+    );
+    let status = home.status("antigravity");
+    assert_eq!(status.provider.as_deref(), Some("api"));
+    assert_eq!(status.detail, "claude-sonnet-5-5");
+    home.ok(&["use", "antigravity", "google"]);
+    let settings = home.read_json(".gemini/antigravity-cli/settings.json");
+    assert!(settings.get("modelProvider").is_none());
+    let custom = &settings["customModelsConfig"]["customModels"];
+    assert!(custom.get("claude-sonnet-5-5").is_none());
+    assert!(custom.get("mine").is_some());
+}
+
+#[test]
+fn antigravity_api_launch_starts_the_bridge_and_passes_api_models() {
+    let home = Home::new();
+    let env = [("OPENCODE_API_KEY", "api-key-1234")];
+    let launch = home.launch_with(&["antigravity", "api", "-p", "hi"], &env);
+    let argv = args_after_bin(&launch);
+    assert_eq!(argv[0], "--settings");
+    let settings: Value = serde_json::from_str(argv[1]).unwrap();
+    assert_eq!(settings["modelProvider"], "gemini");
+    assert_eq!(
+        settings["customModelsConfig"]["customModels"]["gemini-4-argon"]["modelName"],
+        "gemini-api://gemini-4-argon"
+    );
+    assert_eq!(
+        settings["customModelsConfig"]["customModels"]["claude-sonnet-5-5"]["modelId"],
+        "claude-sonnet-5-5"
+    );
+    assert_eq!(&argv[2..], ["--model", "gemini-4-argon", "-p", "hi"]);
+    assert_eq!(launch.env.get("GEMINI_API_KEY").map(String::as_str), Some("api-key-1234"));
+    let base = launch.env.get("GOOGLE_GEMINI_BASE_URL").expect("bridge URL");
+    assert!(base.starts_with("http://127.0.0.1:"), "{base}");
+    assert!(!home.exists(".gemini/antigravity-cli/settings.json"));
 }
 
 // --- shared behaviour ------------------------------------------------------

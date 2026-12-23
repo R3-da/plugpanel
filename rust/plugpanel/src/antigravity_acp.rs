@@ -1,14 +1,14 @@
-//! ACP proxy for Antigravity in OpenCode Go mode.
+//! ACP proxy for Antigravity in the bridged OpenCode Go and API modes.
 //!
 //! `agy acp` only advertises and accepts its built-in Gemini models, even
 //! when `settings.json` defines custom models, and in Gemini API-key mode it
 //! does not offer the `auto` permission mode Orca calls "Approve for me". In
-//! Go mode plugpanel sits between the client and agy:
+//! bridge modes plugpanel sits between the client and agy:
 //!
-//! - `session/new`/`load`/`resume` present the catalog's OpenCode Go models
-//!   with their labels, and translate a picked Go model into one of agy's
+//! - `session/new`/`load`/`resume` present the bridged provider's catalog
+//!   models with their labels, and translate a picked model into one of agy's
 //!   built-in "carrier" model families; `gemini_bridge` maps that carrier back
-//!   to the picked Go model by its index in the same catalog list.
+//!   to the picked model by its index in the same catalog list.
 //! - The mode picker gains an `auto` option ("Approve for me"); choosing it
 //!   switches agy to `accept-edits` and the proxy answers agy's remaining
 //!   permission requests with the allow option itself, so no approval prompts
@@ -26,8 +26,8 @@ use crate::tools::ModelOption;
 use crate::util::Env;
 use crate::{Error, Result};
 
-/// agy's built-in model families, in the order used to carry Go models.
-/// A Go model at index `i` is selected in agy as `CARRIERS[i % len]`; the
+/// agy's built-in model families, in the order used to carry bridged models.
+/// A model at index `i` is selected in agy as `CARRIERS[i % len]`; the
 /// bridge reverses the mapping. Eight families cover the catalog's Go list.
 pub const CARRIERS: &[&str] = &[
     "gemini-4-neon",
@@ -78,8 +78,8 @@ impl State {
         self.selected.get(session).cloned().unwrap_or_else(|| self.default.clone())
     }
 
-    /// The Go model for an id coming from the client: a known Go slug stays,
-    /// a carrier/Gemini id maps back to the Go model at its index, and
+    /// The catalog model for an id coming from the client: a known slug
+    /// stays, a carrier/Gemini id maps back to the model at its index, and
     /// anything else falls back to the configured default.
     fn resolve_choice(&self, model: &str) -> String {
         if self.choices.iter().any(|choice| choice.slug == model) {

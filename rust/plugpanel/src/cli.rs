@@ -41,10 +41,11 @@ commands:
                                create ccuse, cxuse, claude-go, codex-or, ...
   ui [--port PORT] [--no-open] open the routing page in your browser
   uninstall-shims [--dir DIR]  remove commands created by install-shims
-  bridge [--port N] [--target URL] [--credential NAME]
+  bridge [--port N] [--provider NAME] [--target URL] [--credential NAME]
                                run a loopback bridge from a Gemini-API client to
-                               OpenCode Go (default 127.0.0.1:48721); the key comes
-                               from the catalog credential, not the client
+                               OpenCode (default provider go, 127.0.0.1:48721);
+                               the key comes from the catalog credential, not
+                               the client
 
 options:
   -h, --help                   show this help message and exit
@@ -243,18 +244,35 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
             0
         }
         "bridge" => {
-            let (_, values) = split_flags(&rest, &[], &["--port", "--target", "--credential"])?;
+            let catalog = global.catalog()?;
+            let (_, values) = split_flags(&rest, &[], &["--port", "--provider", "--target", "--credential"])?;
             let port: u16 = match values.get("--port") {
                 Some(text) => text
                     .parse()
                     .map_err(|_| Error(format!("argument --port: invalid int value: '{text}'")))?,
                 None => 48721,
             };
+            let provider = match values.get("--provider") {
+                Some(name) => catalog.resolve_provider("antigravity", name)?,
+                None => "go".to_string(),
+            };
+            let bridge_spec = catalog.tool_providers("antigravity")?.get(&provider).and_then(Value::as_object);
             let target = values
                 .get("--target")
                 .cloned()
+                .or_else(|| {
+                    bridge_spec
+                        .and_then(|spec| spec.get("bridge_url"))
+                        .and_then(Value::as_str)
+                        .filter(|url| !url.is_empty())
+                        .map(String::from)
+                })
                 .unwrap_or_else(|| "https://opencode.ai/inference/go/google".into());
-            let credential = values.get("--credential").cloned().unwrap_or_else(|| "opencode-go".into());
+            let credential = values
+                .get("--credential")
+                .cloned()
+                .or_else(|| catalog.credential_for("antigravity", &provider))
+                .unwrap_or_else(|| "opencode-go".into());
             let session: String = crate::util::random_bytes(12)
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
@@ -263,6 +281,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
                 target,
                 session: format!("ses_plugpanel_{session}"),
                 credential: (!credential.is_empty()).then_some(credential),
+                provider,
                 rewrite_gemini_models: true,
             };
             crate::gemini_bridge::serve(port, config, |bound| {
@@ -560,9 +579,13 @@ fn cmd_run(global: &Global, tool: &str, rest: &[String], print: bool) -> Result<
         && passthrough.first().map(String::as_str) == Some("acp")
     {
         // ACP model discovery only knows agy's built-in Gemini models; proxy
-        // it so Go mode shows and selects the catalog's Go models.
-        let choices = tools::antigravity_go_choices(&catalog);
-        let default = tools::antigravity_go_default(&catalog).unwrap_or_default();
+        // it so a bridged mode shows and selects its catalog models.
+        let active = match provider {
+            Some(provider) => provider,
+            None => tool.status()?.provider.unwrap_or_else(|| "go".into()),
+        };
+        let choices = tools::antigravity_bridge_choices(&catalog, &active);
+        let default = tools::antigravity_bridge_default(&catalog, &active).unwrap_or_default();
         return crate::antigravity_acp::run(&launch.argv, &launch.env, choices, default);
     }
     let mut command = Command::new(&launch.argv[0]);

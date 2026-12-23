@@ -168,6 +168,24 @@ fn write_cache(path: &Path, url: &str, models: &[LiveModel]) -> Result<()> {
 /// Model pickers are for chat models: drop embeddings, image/audio/video
 /// generators and OpenRouter's `:batch` variants (same model, batch API).
 fn is_chat_model(id: &str, entry: &Value) -> bool {
+    // OpenCode lists every modality together and tags each entry's `type`.
+    // Other providers omit `type` or use it for the entry kind ("model").
+    if let Some(kind) = entry.get("type").and_then(Value::as_str) {
+        const NOT_CHAT_TYPES: [&str; 9] = [
+            "decision",
+            "embedding",
+            "image",
+            "video",
+            "transcription",
+            "speech",
+            "realtime",
+            "audio",
+            "moderation",
+        ];
+        if NOT_CHAT_TYPES.iter().any(|kind_name| kind.eq_ignore_ascii_case(kind_name)) {
+            return false;
+        }
+    }
     // OpenRouter describes outputs; use it when present.
     if let Some(architecture) = entry.get("architecture") {
         if let Some(outputs) = architecture.get("output_modalities").and_then(Value::as_array) {
@@ -205,7 +223,7 @@ fn is_chat_model(id: &str, entry: &Value) -> bool {
     !NOT_CHAT.iter().any(|needle| id.contains(needle))
 }
 
-/// OpenAI-style `{"data":[...]}` (OpenRouter, OpenCode Go), Anthropic's
+/// OpenAI-style `{"data":[...]}` (OpenRouter, OpenCode Go and API), Anthropic's
 /// `{"data":[...]}`, or a bare array. `id`/`slug` is the model, `name` or
 /// `display_name` the human label.
 fn parse_models(body: &str) -> Result<Vec<LiveModel>> {
@@ -271,6 +289,20 @@ mod tests {
         ]}"#;
         let ids: Vec<String> = parse_models(mixed).unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["chat", "vl"]);
+        // OpenCode tags chat and non-chat entries with `type` in one list.
+        let typed = r#"{"data":[
+            {"id":"claude-sonnet-5-5","type":"chat"},
+            {"id":"text-embedding-3-small","type":"embedding"},
+            {"id":"veo-3.1","type":"video"},
+            {"id":"gpt-image-2.5","type":"image"},
+            {"id":"jev-1.13","type":"decision"},
+            {"id":"whisper-large-v3","type":"transcription"},
+            {"id":"grok-voice-tts-1.0","type":"speech"},
+            {"id":"gpt-live-1","type":"realtime"},
+            {"id":"legacy-chat","type":"model"}
+        ]}"#;
+        let ids: Vec<String> = parse_models(typed).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["claude-sonnet-5-5", "legacy-chat"]);
         assert!(parse_models(r#"{"data":[]}"#).is_err());
     }
 

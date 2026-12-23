@@ -50,6 +50,29 @@ models = [
   { slug = "qwen3.8-max", name = "Qwen 3.8 Max" },
 ]
 
+[providers.api]
+label = "OpenCode API"
+description = "Pay-as-you-go Console API, one key for every harness"
+aliases = ["opencode-api", "zen", "console", "opencode-console"]
+credential = "opencode-api"
+# Where the provider lists what it serves, and how to authenticate.
+models_url = "https://opencode.ai/inference/v1/models"
+models_auth = "none"
+# One-shot command names: claude-api, codex-api, opencode-api, ...
+shim_names = ["api"]
+models = [
+  { slug = "claude-sonnet-5-5", name = "Claude Sonnet 5.5" },
+  { slug = "claude-opus-5-5", name = "Claude Opus 5.5" },
+  { slug = "claude-haiku-5-5", name = "Claude Haiku 5.5" },
+  { slug = "gpt-6.1-sol", name = "GPT-6.1 Sol" },
+  { slug = "gemini-4-argon", name = "Gemini 4 Argon" },
+  { slug = "deepseek-v4.1-flash", name = "DeepSeek V4.1 Flash" },
+  { slug = "glm-5.3", name = "GLM 5.3" },
+  { slug = "kimi-k3", name = "Kimi K3" },
+  { slug = "minimax-m3", name = "MiniMax M3" },
+  { slug = "qwen3.8-max", name = "Qwen 3.8 Max" },
+]
+
 [providers.openrouter]
 label = "OpenRouter"
 description = "Pay per token, one key for every harness"
@@ -166,6 +189,14 @@ sources = [
   { opencode_auth = "opencode-go" },
 ]
 
+[credentials.opencode-api]
+sources = [
+  { env = "OPENCODE_API_KEY" },
+  { env = "OPENCODE_ZEN_API_KEY" },
+  { opencode_auth = "opencode" },
+  { opencode_auth = "opencode-zen" },
+]
+
 [credentials.openrouter]
 sources = [
   { env = "OPENROUTER_API_KEY" },
@@ -199,6 +230,14 @@ ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-haiku-5-5"
 ANTHROPIC_DEFAULT_SONNET_MODEL = "claude-haiku-5-5"
 ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-5-5"
 CLAUDE_CODE_SUBAGENT_MODEL = "claude-haiku-5-5"
+CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1"
+
+[tools.claude.providers.api.env]
+ANTHROPIC_BASE_URL = "https://opencode.ai/inference/anthropic"
+ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-5"
+ANTHROPIC_DEFAULT_SONNET_MODEL = "claude-sonnet-5-5"
+ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-5-5"
+CLAUDE_CODE_SUBAGENT_MODEL = "claude-sonnet-5-5"
 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1"
 
 [tools.claude.providers.openrouter.env]
@@ -252,6 +291,27 @@ name = "OpenCode Go"
 base_url = "https://opencode.ai/zen/go/v1"
 wire_api = "responses"
 
+[tools.codex.providers.api]
+model = "gpt-6.1-sol"
+model_provider = "opencode"
+models = [
+  { slug = "gpt-6.1-sol", name = "GPT-6.1 Sol" },
+  { slug = "claude-sonnet-5-5", name = "Claude Sonnet 5.5" },
+  { slug = "claude-opus-5-5", name = "Claude Opus 5.5" },
+  { slug = "claude-haiku-5-5", name = "Claude Haiku 5.5" },
+  { slug = "gemini-4-argon", name = "Gemini 4 Argon" },
+  { slug = "deepseek-v4.1-flash", name = "DeepSeek V4.1 Flash" },
+  { slug = "glm-5.3", name = "GLM 5.3" },
+  { slug = "kimi-k3", name = "Kimi K3" },
+  { slug = "minimax-m3", name = "MiniMax M3" },
+  { slug = "qwen3.8-max", name = "Qwen 3.8 Max" },
+]
+
+[tools.codex.providers.api.provider_table]
+name = "OpenCode API"
+base_url = "https://opencode.ai/inference/openai/v1"
+wire_api = "responses"
+
 [tools.codex.providers.openrouter]
 model = "deepseek/deepseek-v4.1-flash"
 model_provider = "openrouter"
@@ -283,6 +343,12 @@ model_id = "opencode-go/{slug}"
 small_model = "opencode-go/glm-5.3-flash"
 key_env = ["OPENCODE_API_KEY"]
 
+[tools.opencode.providers.api]
+model = "opencode/claude-sonnet-5-5"
+model_id = "opencode/{slug}"
+small_model = "opencode/glm-5.3-flash"
+key_env = ["OPENCODE_API_KEY"]
+
 [tools.opencode.providers.openrouter]
 model = "openrouter/deepseek/deepseek-v4.1-flash"
 model_id = "openrouter/{slug}"
@@ -308,6 +374,12 @@ unset_env = ["OPENAI_API_KEY"]
 model = "opencode-go/deepseek-v4.1-flash"
 model_id = "opencode-go/{slug}"
 small_model = "opencode-go/glm-5.3-flash"
+key_env = ["OPENCODE_API_KEY"]
+
+[tools.kilo.providers.api]
+model = "opencode/claude-sonnet-5-5"
+model_id = "opencode/{slug}"
+small_model = "opencode/glm-5.3-flash"
 key_env = ["OPENCODE_API_KEY"]
 
 [tools.kilo.providers.openrouter]
@@ -339,6 +411,12 @@ key_env = ["OPENCODE_API_KEY"]
 # One-shots also pass --api-key, which beats a stale entry in Pi's auth.json.
 api_key_flag = true
 
+[tools.pi.providers.api]
+provider = "opencode"
+model = "claude-sonnet-5-5"
+key_env = ["OPENCODE_API_KEY"]
+api_key_flag = true
+
 [tools.pi.providers.openrouter]
 provider = "openrouter"
 model = "deepseek/deepseek-v4.1-flash"
@@ -366,6 +444,11 @@ provider = "opencode-go"
 model = "deepseek-v4.1-flash"
 key_env = ["OPENCODE_API_KEY"]
 
+[tools.hermes.providers.api]
+provider = "opencode-zen"
+model = "claude-sonnet-5-5"
+key_env = ["OPENCODE_ZEN_API_KEY", "OPENCODE_API_KEY"]
+
 [tools.hermes.providers.openrouter]
 provider = "openrouter"
 model = "deepseek/deepseek-v4.1-flash"
@@ -374,9 +457,9 @@ key_env = ["OPENROUTER_API_KEY"]
 # ---------------------------------------------------------------------------
 # GitHub Copilot CLI: `plugpanel use copilot <provider>` sets `model` in
 # ~/.copilot/settings.json ($COPILOT_HOME). GitHub-hosted and BYOK models
-# coexist, so OpenCode Go and OpenRouter are providers.json entries (added
-# when missing, with an apiKeyCommand that calls `plugpanel key`) selected as
-# `<entry name>/<model>`.
+# coexist, so OpenCode Go, OpenCode API and OpenRouter are providers.json
+# entries (added when missing, with an apiKeyCommand that calls
+# `plugpanel key`) selected as `<entry name>/<model>`.
 # ---------------------------------------------------------------------------
 
 [tools.copilot]
@@ -398,6 +481,15 @@ model = "deepseek-v4.1-flash"
 name = "opencode-go"
 type = "openai"
 baseUrl = "https://opencode.ai/zen/go/v1"
+wireApi = "completions"
+
+[tools.copilot.providers.api]
+model = "claude-sonnet-5-5"
+
+[tools.copilot.providers.api.provider_entry]
+name = "opencode"
+type = "openai"
+baseUrl = "https://opencode.ai/inference/openai/v1"
 wireApi = "completions"
 
 [tools.copilot.providers.openrouter]
@@ -447,3 +539,14 @@ model = "deepseek-v4.1-flash"
 key_env = ["GEMINI_API_KEY"]
 go_bridge = true
 bridge_url = "https://opencode.ai/inference/go/google"
+
+# OpenCode API (pay-as-you-go Console) also serves every text model on a
+# Gemini-compatible endpoint. Console authenticates with a Bearer token, so
+# the bridge uses Authorization instead of x-goog-api-key for this provider.
+[tools.antigravity.providers.api]
+model_provider = "gemini"
+model = "gemini-4-argon"
+key_env = ["GEMINI_API_KEY"]
+go_bridge = true
+bridge_url = "https://opencode.ai/inference/google"
+bridge_auth = "bearer"

@@ -33,16 +33,19 @@ fn state_describes_harnesses_and_providers() {
     assert_eq!(claude["models"]["go"], "claude-haiku-5-5");
     let codex = tool(&state, "codex");
     assert_eq!(codex["label"], "Codex");
-    assert_eq!(codex["supported"], json!(["openai", "go", "openrouter"]));
+    assert_eq!(codex["supported"], json!(["openai", "go", "api", "openrouter"]));
     assert_eq!(codex["models"]["go"], "deepseek-v4.1-flash");
     let go_options = codex["model_options"]["go"].as_array().unwrap();
     assert_eq!(go_options[0]["id"], "deepseek-v4.1-flash");
     assert!(go_options.iter().any(|o| o["id"] == "kimi-k3"));
     let opencode_go = &tool(&state, "opencode")["model_options"]["go"][0]["id"];
     assert_eq!(opencode_go, "opencode-go/deepseek-v4.1-flash");
+    assert_eq!(codex["models"]["api"], "gpt-6.1-sol");
+    assert_eq!(&tool(&state, "opencode")["model_options"]["api"][0]["id"], "opencode/claude-sonnet-5-5");
+    assert_eq!(codex["one_shots"]["api"], "codex-api");
     assert_eq!(codex["one_shots"]["openrouter"], "codex-or");
     let antigravity = tool(&state, "antigravity");
-    assert_eq!(antigravity["supported"], json!(["google", "gemini", "go"]));
+    assert_eq!(antigravity["supported"], json!(["google", "gemini", "go", "api"]));
     assert_eq!(antigravity["switch_command"], "aguse");
     assert_eq!(antigravity["models"]["go"], "deepseek-v4.1-flash");
     assert_eq!(codex["switch_command"], "cxuse");
@@ -58,6 +61,18 @@ fn state_describes_harnesses_and_providers() {
     assert!(!provider(&state, "go")["key_tried"].as_array().unwrap().is_empty());
     assert_eq!(provider(&state, "anthropic")["has_key"], Value::Null);
     assert_eq!(provider(&state, "go")["label"], "OpenCode Go");
+    assert_eq!(provider(&state, "api")["label"], "OpenCode API");
+    assert_eq!(provider(&state, "api")["has_key"], false);
+    contains(
+        &provider(&state, "api")["key_tried"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("; "),
+        "env OPENCODE_API_KEY",
+    );
     assert_eq!(state["sandbox"], home.root.to_string_lossy().as_ref());
     assert_eq!(state["version"], VERSION);
     assert_eq!(state["catalog"], json!(["built-in", shown(home.catalog())]));

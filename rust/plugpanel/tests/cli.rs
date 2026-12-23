@@ -74,6 +74,64 @@ fn models_ask_the_provider_and_cache_its_answer() {
 }
 
 #[test]
+fn opencode_api_credentials_and_typed_models() {
+    let home = Home::new();
+    home.write_json(
+        ".local/share/opencode/auth.json",
+        json!({"opencode": {"type": "api", "key": "stored-opencode"}}),
+    );
+    assert_eq!(home.ok(&["key", "opencode-api"]), "stored-opencode\n");
+    contains(&home.ok(&["key", "list"]), "from opencode stored credential 'opencode'");
+    let zen_home = Home::new();
+    zen_home.write_json(
+        ".local/share/opencode/auth.json",
+        json!({"opencode-zen": {"type": "api", "key": "stored-zen"}}),
+    );
+    assert_eq!(zen_home.ok(&["key", "opencode-api"]), "stored-zen\n");
+    assert_eq!(
+        home.ok_with(&["key", "opencode-api"], &[("OPENCODE_ZEN_API_KEY", "zen-env")], None),
+        "zen-env\n"
+    );
+    assert_eq!(
+        home.ok_with(
+            &["key", "opencode-api"],
+            &[("OPENCODE_ZEN_API_KEY", "zen-env"), ("OPENCODE_API_KEY", "api-env")],
+            None
+        ),
+        "api-env\n"
+    );
+
+    // OpenCode's model list tags every modality; only chat entries reach pickers.
+    let port = serve_models_once(
+        r#"{"data":[
+            {"id":"claude-sonnet-5-5","name":"Claude Sonnet 5.5","type":"chat"},
+            {"id":"gpt-6.1-sol","name":"GPT-6.1 Sol","type":"chat"},
+            {"id":"jev-1.13","type":"decision"},
+            {"id":"seedance-2.5","type":"video"},
+            {"id":"gpt-transcribe","type":"transcription"},
+            {"id":"gpt-live-1","type":"realtime"}
+        ]}"#,
+    );
+    home.write(
+        "catalog.toml",
+        &format!(
+            "[providers.api]\nmodels_url = \"http://127.0.0.1:{port}/models\"\nmodels_auth = \"none\"\n"
+        ),
+    );
+    let out = home.ok(&["models", "codex", "api"]);
+    contains(&out, "claude-sonnet-5-5");
+    contains(&out, "gpt-6.1-sol");
+    contains(&out, "[live]");
+    for hidden in ["jev-1.13", "seedance-2.5", "gpt-transcribe", "gpt-live-1"] {
+        assert!(!out.contains(hidden), "{hidden} should be filtered from:\n{out}");
+    }
+    let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "api", "--json"])).unwrap();
+    let options = json["codex"]["api"]["options"].as_array().unwrap();
+    assert_eq!(options[0], json!({"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5"}));
+    assert!(options.iter().any(|option| option["id"] == "gpt-6.1-sol" && option["label"] == "GPT-6.1 Sol"));
+}
+
+#[test]
 fn models_lists_options_rendered_for_each_harness() {
     let home = Home::new();
     let out = home.ok(&["models", "codex", "--catalog"]);
@@ -84,6 +142,10 @@ fn models_lists_options_rendered_for_each_harness() {
     // The same provider slug is spelled the way the harness expects it.
     let opencode = home.ok(&["models", "opencode", "go", "--catalog"]);
     contains(&opencode, "opencode-go/deepseek-v4.1-flash");
+    let opencode_api = home.ok(&["models", "opencode", "api", "--catalog"]);
+    contains(&opencode_api, "opencode/claude-sonnet-5-5");
+    let codex_api = home.ok(&["models", "codex", "api", "--catalog"]);
+    contains(&codex_api, "gpt-6.1-sol");
     let json: Value = serde_json::from_str(&home.ok(&["models", "codex", "--json", "--catalog"])).unwrap();
     let go = &json["codex"]["go"];
     assert_eq!(go["model"], "deepseek-v4.1-flash");
@@ -306,6 +368,117 @@ fn bridge_command_maps_gemini_models_to_the_go_default() {
     assert!(first.contains("/v1beta/models/kimi-k3:streamgeneratecontent?alt=sse"), "{request}");
 }
 
+#[test]
+fn bridge_command_api_uses_bearer_and_catalog_defaults() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let home = Home::new();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let upstream = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let seen_clone = seen.clone();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut data = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let mut expected = None;
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buffer[..read]);
+                if expected.is_none() {
+                    if let Some(position) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&data[..position]).into_owned();
+                        let length = head
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())
+                                    .flatten()
+                            })
+                            .unwrap_or(0);
+                        expected = Some(position + 4 + length);
+                    }
+                }
+                if expected.is_some_and(|total| data.len() >= total) {
+                    break;
+                }
+            }
+            *seen_clone.lock().unwrap() = String::from_utf8_lossy(&data).into_owned();
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 12\r\n\r\ndata: {}\n\n",
+            );
+        }
+    });
+    // Let the catalog supply the API provider's endpoint; --provider picks it
+    // and its credential (not Go's).
+    home.write(
+        "catalog.toml",
+        &format!(
+            "[settings]\nself = \"plugpanel\"\n[tools.antigravity.providers.api]\nbridge_url = \"http://127.0.0.1:{upstream}/inference/google\"\n"
+        ),
+    );
+    let mut child = home
+        .command(
+            &["bridge", "--port", "0", "--provider", "api"],
+            &[("OPENCODE_API_KEY", "api-key-1234"), ("OPENCODE_GO_API_KEY", "go-key-5678")],
+        )
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let port: u16 = line
+        .trim()
+        .rsplit(':')
+        .next()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or_else(|| panic!("no port in {line:?}"));
+
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(b"GET /v1beta/models?pageSize=100 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+    let mut list = String::new();
+    stream.read_to_string(&mut list).unwrap();
+    assert!(list.starts_with("HTTP/1.1 200 OK"), "{list}");
+    let body = list.split("\r\n\r\n").nth(1).unwrap();
+    let value: Value = serde_json::from_str(body).unwrap();
+    let models = value["models"].as_array().unwrap();
+    let sonnet = models
+        .iter()
+        .find(|model| model["name"] == "models/claude-sonnet-5-5")
+        .unwrap_or_else(|| panic!("missing API model in {body}"));
+    assert_eq!(sonnet["displayName"], "Claude Sonnet 5.5");
+    assert_eq!(sonnet["description"], "OpenCode API model");
+
+    let post_body = r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "POST /v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse HTTP/1.1\r\nHost: 127.0.0.1\r\nx-goog-api-key: placeholder\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{post_body}",
+        post_body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(response.contains("data: {}"), "{response}");
+    let request = seen.lock().unwrap().clone();
+    let lower = request.to_ascii_lowercase();
+    assert!(lower.contains("authorization: bearer api-key-1234"), "{request}");
+    assert!(!lower.contains("x-goog-api-key:"), "{request}");
+    assert!(!request.contains("go-key-5678"), "{request}");
+    assert!(lower.contains("x-opencode-session: ses_plugpanel_"), "{request}");
+    let first = request.lines().next().unwrap_or_default().to_ascii_lowercase();
+    assert!(
+        first.contains("/inference/google/v1beta/models/gemini-4-argon:streamgeneratecontent?alt=sse"),
+        "{request}"
+    );
+}
+
 // --- renaming from harness-bridge ------------------------------------------
 
 #[test]
@@ -367,6 +540,9 @@ fn aliases_and_subscription() {
     assert!(home.ok(&["use", "codex", "subscription"]).starts_with("codex: openai"));
     assert!(home.ok(&["use", "kilo", "or"]).starts_with("kilo: openrouter"));
     assert!(home.ok(&["use", "pi", "opencode-go"]).starts_with("pi: go"));
+    for alias in ["api", "opencode-api", "zen", "console", "opencode-console"] {
+        assert!(home.ok(&["use", "codex", alias]).starts_with("codex: api"), "{alias}");
+    }
     contains(&home.fails(&["use", "codex", "anthropic"]), "unknown provider 'anthropic'");
 }
 
@@ -673,7 +849,9 @@ fn install_and_uninstall_shims() {
         "claude-go",
         "claude-or",
         "claude-openrouter",
+        "codex-api",
         "codex-openai",
+        "claude-api",
         "kilo-go",
         "opencode-or",
         "pi-or",
@@ -685,6 +863,7 @@ fn install_and_uninstall_shims() {
         "agy",
         "antigravity-google",
         "antigravity-gemini",
+        "antigravity-api",
         "antigravity-go",
         "antigravity-sub",
     ] {
@@ -731,7 +910,7 @@ fn install_shims_with_explicit_command() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, ["codex-go", "codex-openai", "codex-openrouter", "codex-or", "cxuse"]);
+    assert_eq!(names, ["codex-api", "codex-go", "codex-openai", "codex-openrouter", "codex-or", "cxuse"]);
     contains(&home.read("shim-bin/codex-go"), "exec /opt/plugpanel/bin/plugpanel run codex go");
 }
 

@@ -272,8 +272,13 @@ mod tests {
         assert_eq!(catalog.resolve_provider("claude", "sub").unwrap(), "anthropic");
         assert_eq!(catalog.resolve_provider("kilo", "or").unwrap(), "openrouter");
         assert_eq!(catalog.resolve_provider("opencode", "sub").unwrap(), "go");
+        assert_eq!(catalog.resolve_provider("claude", "opencode-api").unwrap(), "api");
+        assert_eq!(catalog.resolve_provider("codex", "zen").unwrap(), "api");
+        assert_eq!(catalog.resolve_provider("pi", "console").unwrap(), "api");
+        assert_eq!(catalog.resolve_provider("kilo", "opencode-console").unwrap(), "api");
         assert!(catalog.resolve_provider("codex", "anthropic").is_err());
         assert_eq!(catalog.credential_for("codex", "go").as_deref(), Some("opencode-go"));
+        assert_eq!(catalog.credential_for("codex", "api").as_deref(), Some("opencode-api"));
         assert_eq!(catalog.credential_for("codex", "openai"), None);
     }
 }

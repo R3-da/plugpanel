@@ -14,7 +14,8 @@
 <p align="center">
   One catalog and one command, <code>plugpanel</code>, to plug your coding-agent
   harnesses into the provider you want: their own subscription, an
-  <strong>OpenCode Go</strong> subscription, or <strong>OpenRouter</strong>.
+  <strong>OpenCode Go</strong> subscription, an <strong>OpenCode API</strong>
+  key (pay as you go), or <strong>OpenRouter</strong>.
 </p>
 
 > [!WARNING]
@@ -55,10 +56,11 @@ dependencies.
 
 ## Why
 
-An OpenCode Go subscription works with many harnesses, but each one wants
-its provider configured differently: an `env` block in Claude Code's
-`settings.json`, `model_provider` plus a `[model_providers.*]` table in
-Codex's `config.toml`, a model plus a separate state file in Kilo, and so on.
+An OpenCode Go subscription or pay-as-you-go OpenCode API key works with
+many harnesses, but each one wants its provider configured differently: an
+`env` block in Claude Code's `settings.json`, `model_provider` plus a
+`[model_providers.*]` table in Codex's `config.toml`, a model plus a separate
+state file in Kilo, and so on.
 Each also has its own traps (see [Harness notes](#harness-notes)).
 plugpanel handles all of that from one catalog — it is the patch panel for
 your coding agents: each harness is a cable, each provider a socket, and a
@@ -70,7 +72,7 @@ switch moves the plug and leaves it there.
 traffic: a switch writes the provider settings each harness expects, and a
 one-shot adds flags or environment variables for that process. Everything
 talks to the provider directly. (The one loopback piece is the optional
-bridge for Antigravity on OpenCode Go.)
+bridge for Antigravity on OpenCode Go or OpenCode API.)
 
 **Will it overwrite my settings?** It edits only the provider keys listed
 under [Harness notes](#harness-notes); unrelated settings are left alone.
@@ -162,6 +164,8 @@ plugpanel key set|remove <credential>
                                    save (hidden prompt or stdin) or remove a key
 plugpanel key list                  where each key comes from (never the value)
 plugpanel login <tool>              run the harness's own subscription login
+plugpanel bridge [--port N] [--provider NAME] [--target URL] [--credential NAME]
+                                    loopback Gemini bridge for Antigravity
 plugpanel doctor                    check binaries, configs and credentials
 plugpanel ui [--port N] [--no-open]  the routing page in a browser
 plugpanel catalog [--path]          the merged catalog as JSON
@@ -173,8 +177,14 @@ plugpanel uninstall-shims [--dir D]
 Tools: `claude` (`cc`), `codex` (`cx`), `opencode` (`oc`), `kilo` (`k`), `pi`, `hermes` (`h`),
 `copilot` (`cp`), `antigravity` (`agy`).
 Providers: `anthropic`, `openai`, `github` (`copilot`), `go` (`opencode-go`),
-`openrouter` (`or`), `google` (`google-account`), `gemini` (`gemini-api`).
+`api` (`opencode-api`, `zen`, `console`, `opencode-console`), `openrouter`
+(`or`), `google` (`google-account`), `gemini` (`gemini-api`).
 `sub` / `subscription` always means the tool's own subscription.
+
+OpenCode API is the pay-as-you-go Console API: one key (`opencode-api`) and
+one model list across every harness. Its one-shots are `claude-api`,
+`codex-api`, `opencode-api`, `antigravity-api` and so on; its aliases
+`opencode-api`, `zen`, `console` and `opencode-console` all select it.
 
 ### Models per link
 
@@ -215,10 +225,12 @@ match, best matches first), recent picks per link come first, and `↻` asks the
 provider again.
 
 Provider answers are filtered to chat models: embeddings, `:batch` variants
-and image/audio generators are left out of the picker. Provider lists can be
-added or narrowed in `[providers.<name>.models]`, written once in the
-provider's own naming; each harness renders them through `model_id` (for
-example `opencode-go/{slug}`).
+and image/audio/video generators are left out of the picker, and providers
+that tag each entry's modality (such as OpenCode, whose `/models` list includes
+image, video, transcription, speech, realtime and decision entries) are
+filtered by their `type`. Provider lists can be added or narrowed in
+`[providers.<name>.models]`, written once in the provider's own naming; each
+harness renders them through `model_id` (for example `opencode-go/{slug}`).
 
 ### Shims
 
@@ -313,6 +325,11 @@ sources = [
 ]
 ```
 
+Built in, `opencode-api` reads `OPENCODE_API_KEY`, then
+`OPENCODE_ZEN_API_KEY`, then an `opencode` or `opencode-zen` credential saved
+by `opencode auth login`. Its `/models` list is public (`models_auth =
+"none"`), so the model picker works before a key is set.
+
 Some surfaces can't receive environment variables, such as Codex in the
 desktop app or Claude Code in VS Code. For those, the permanent switch writes
 a command that calls `plugpanel key <credential>` at request time: Codex's
@@ -329,10 +346,11 @@ What each permanent switch edits, and the traps it handles:
 > **Claude Code support is CLI-only.** plugpanel configures Claude Code's
 > `settings.json` (`~/.claude/settings.json`), which the `claude` CLI and
 > clients that read that file use. **The Claude desktop app is not supported**
-> for routing or OpenCode Go: its model picker is Anthropic's own account/plan
-> list (Fable, Opus, Sonnet, Haiku with Upgrade badges) and is not driven by
-> plugpanel's catalog. Of the Claude models in that picker, OpenCode Go serves
-> only `claude-haiku-5-5`.
+> for routing, OpenCode Go or OpenCode API: its model picker is Anthropic's own
+> account/plan list (Fable, Opus, Sonnet, Haiku with Upgrade badges) and is not
+> driven by plugpanel's catalog. Of the Claude models in that picker, OpenCode
+> Go serves only `claude-haiku-5-5`; OpenCode API serves Sonnet, Opus and
+> Haiku.
 
 - **Claude Code**. Edits `settings.json` (`$CLAUDE_CONFIG_DIR`, default
   `~/.claude`): sets the `env` block (base URL and model tiers) and
@@ -362,7 +380,9 @@ What each permanent switch edits, and the traps it handles:
   `$XDG_CONFIG_HOME/opencode` (`model`, `small_model`), which OpenCode prefers
   over its recently used models, and moves the model to the top of that list
   in `$XDG_STATE_HOME/opencode/model.json`. Comments are handled as for Kilo.
-  OpenCode 2.x reads these legacy keys and converts them itself. Its
+  OpenCode 2.x reads these legacy keys and converts them itself. OpenCode
+  API selects provider `opencode` (`opencode/claude-sonnet-5-5`), which is
+  OpenCode's own Zen provider id, with the key in `OPENCODE_API_KEY`. Its
   background service loads config once per project folder and keeps it, so
   a switch also reloads every folder a running service has loaded (an
   editor or Orca workspace would otherwise keep the old model); it never
@@ -376,90 +396,107 @@ What each permanent switch edits, and the traps it handles:
   (2.x).
 - **Kilo**. Edits `kilo.jsonc` (or `kilo.json`) under `$XDG_CONFIG_HOME/kilo`
   (`model`, `small_model`) and the active model in
-  `$XDG_STATE_HOME/kilo/model.json`, which Kilo prefers over the config. A
-  file with comments is backed up to `kilo.jsonc.bak` before being rewritten
-  as plain JSON.
+  `$XDG_STATE_HOME/kilo/model.json`, which Kilo prefers over the config.
+  OpenCode API uses the same `opencode/<slug>` spelling as OpenCode. A file
+  with comments is backed up to `kilo.jsonc.bak` before being rewritten as
+  plain JSON.
 - **Pi**. Edits `~/.pi/agent/settings.json` (`$PI_CODING_AGENT_DIR`):
   `defaultProvider`, `defaultModel` and an exact `enabledModels` scope.
   One-shots pass `--provider --models --model`, plus `--api-key`, which
-  beats a stale entry in Pi's `auth.json`.
+  beats a stale entry in Pi's `auth.json`. OpenCode API uses provider
+  `opencode` with `OPENCODE_API_KEY`.
 - **Hermes**. Calls `hermes config set model.provider/model.default`, so
   plugins and unrelated settings are preserved. OpenCode Go requires Hermes
   0.21.5 or newer, the first release that sends the `x-opencode-session`
-  header.
+  header. OpenCode API uses Hermes's `opencode-zen` provider with
+  `claude-sonnet-5-5` and `OPENCODE_ZEN_API_KEY`.
 > [!IMPORTANT]
 > **Antigravity support is CLI-only.** plugpanel configures the Antigravity
 > CLI (`antigravity` / `agy`, including ACP clients such as Orca's Antigravity
 > chat that launch it). **The Antigravity panel inside the Gemini desktop app
-> is not supported for routing or OpenCode Go** — it does not honor a custom
-> Gemini base URL and stays on its signed-in Google account.
+> is not supported for routing, OpenCode Go or OpenCode API** — it does not
+> honor a custom Gemini base URL and stays on its signed-in Google account.
 
 - **Antigravity**. Edits `settings.json` (`~/.gemini/antigravity-cli`):
-  `modelProvider` is `"gemini"` for the Gemini API and Go bridge (key in
-  `GEMINI_API_KEY`) and removed for the signed-in Google account. `model` is
-  written as the label `antigravity models` prints; identifiers do not resolve
-  in the file. One-shots pass `--settings '{"modelProvider":...}'` and
+  `modelProvider` is `"gemini"` for the Gemini API and the Go/API bridges
+  (key in `GEMINI_API_KEY`) and removed for the signed-in Google account.
+  `model` is written as the label `antigravity models` prints; identifiers do
+  not resolve in the file. One-shots pass `--settings '{"modelProvider":...}'` and
   `--model` instead of editing it, with the key in the environment, so a
   one-shot `google` overrides an API-key file and vice versa. Other settings
   keys are left alone, `plugpanel login antigravity` runs `antigravity login`
   (status: `antigravity login --status`), and `plugpanel models antigravity
   gemini` lists the 25 API-key models with their effort levels while
   `... google` adds Gemini Helium and the Orchestrator rows.
-- **Antigravity on OpenCode Go** (`antigravity go`, `aguse go`,
-  `antigravity-go`). Go serves every Go text model on a Gemini-compatible
-  endpoint, which Antigravity can use through a loopback bridge: it adds the
-  `x-opencode-session` header Go requires, moves function responses onto a
-  `user` turn (Go's translator rejects them on a `model` turn), and streams
-  answers back untouched. `antigravity go` writes `modelProvider: "gemini"`,
-  the selected Go model, and Go's models as `customModelsConfig` entries into
+- **Antigravity on OpenCode Go and OpenCode API** (`antigravity go`,
+  `antigravity api`, `aguse go`, `aguse api`, `antigravity-go`,
+  `antigravity-api`). Both serve text models on Gemini-compatible endpoints —
+  Go at `https://opencode.ai/inference/go/google` with `x-goog-api-key`, API
+  at `https://opencode.ai/inference/google` with an `Authorization: Bearer`
+  token — which Antigravity can use through a loopback bridge. The bridge adds
+  the `x-opencode-session` header both endpoints require, moves function
+  responses onto a `user` turn (the translator rejects them on a `model`
+  turn), and streams answers back untouched. `antigravity go` / `antigravity
+  api` write `modelProvider: "gemini"`, the selected model, and that
+  provider's models as `customModelsConfig` entries into
   `~/.gemini/antigravity-cli/settings.json` for the CLI (keeping your own
-  entries), and records the mode in `~/.config/plugpanel/antigravity.state`.
-  Switching back to Google or Gemini strips the Go entries from the CLI file.
-  The `antigravity` wrapper and `antigravity-go` start a bridge for their own
-  launch, so they need no daemon. For clients that run `agy` directly and
-  honor `GOOGLE_GEMINI_BASE_URL` — **Orca's Antigravity chat**, other ACP
-  clients — run the persistent bridge:
+  entries), and record the mode in
+  `~/.config/plugpanel/antigravity.state`. Switching between Go and API swaps
+  the bridged entries; switching to Google or Gemini strips them from the CLI
+  file. The `antigravity` wrapper and `antigravity-go` / `antigravity-api`
+  start a bridge for their own launch, so they need no daemon. For clients
+  that run `agy` directly and honor `GOOGLE_GEMINI_BASE_URL` — **Orca's
+  Antigravity chat**, other ACP clients — run the persistent bridge:
 
   ```sh
   plugpanel bridge                 # 127.0.0.1:48721 -> OpenCode Go's Gemini endpoint
+  plugpanel bridge --provider api  # ... or OpenCode API's endpoint
   export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:48721
   export GEMINI_API_KEY=plugpanel-bridge   # placeholder; the bridge resolves
-                                           # the catalog's opencode-go key itself
+                                           # the catalog key itself
   ```
 
   With those two variables (and Orca set to its Gemini API-key auth method)
-  Go mode works there too. `plugpanel bridge` resolves the OpenCode Go key
-  from the catalog (`opencode-go`) on every request, so the client only sends
-  a placeholder. It also answers Gemini model-list requests
-  (`GET .../models`) with the catalog's Go models for clients that follow the
-  base URL.
+  the bridge modes work there too. `--provider` picks `go` (the default) or
+  `api` (and its aliases); the bridge takes that provider's `bridge_url` and
+  catalog credential (`opencode-go` or `opencode-api`) unless `--target` or
+  `--credential` override them. It resolves the key on every request, so the
+  client only sends a placeholder, and authenticates upstream with
+  `x-goog-api-key` for Go or a Bearer token for API (`bridge_auth = "bearer"`).
+  It also answers Gemini model-list requests (`GET .../models`) with the
+  selected provider's catalog models for clients that follow the base URL.
 
   **Only the Antigravity CLI is supported — not the Gemini desktop app.**
   The Antigravity panel inside the Gemini desktop app does not honor a custom
   Gemini base URL in API-key mode: writing `modelProvider: "gemini"` to its
   `~/.gemini/antigravity/settings.json` leaves it stuck on "Loading
-  models...". Go mode therefore leaves that file on the Google account and
-  removes any stale override, so the panel keeps showing Google-account
+  models...". Bridge modes therefore leave that file on the Google account
+  and remove any stale override, so the panel keeps showing Google-account
   models. Use the Antigravity CLI (`antigravity` / `agy` wrapper) or Orca's
-  Antigravity chat (which launches the CLI over ACP) for OpenCode Go; the
-  desktop app's Antigravity panel is not a supported surface. For ACP clients (Orca's Antigravity chat), the `agy` shim
-  proxies ACP in Go mode: it advertises the catalog's Go models with their
-  names instead of agy's built-in Gemini list, translates a picked Go model
-  into one of agy's built-in carrier model families, and the bridge maps the
-  carrier back to that Go model. In Gemini API-key mode agy does not offer
-  its `auto` permission mode, so the proxy also adds Orca's "Approve for me"
-  (`auto`) mode: choosing it switches agy to `accept-edits` and the proxy
-  answers agy's remaining permission requests with the allow option itself.
-  Built-in Gemini model ids from other clients (e.g. `gemini-3.1-pro-preview`)
-  are still mapped to the configured Go model (`plugpanel model antigravity
-  go <slug>`), while real Go model ids pass through. `--port`, `--target` and
-  `--credential` override the defaults. With `--wrap`, `agy` as well as
-  `antigravity` is wrapped.
+  Antigravity chat (which launches the CLI over ACP) for OpenCode Go or
+  OpenCode API; the desktop app's Antigravity panel is not a supported
+  surface. For ACP clients (Orca's Antigravity chat), the `agy` shim
+  proxies ACP in bridge modes: it advertises the active provider's catalog
+  models with their names instead of agy's built-in Gemini list, translates
+  a picked model into one of agy's built-in carrier model families, and the
+  bridge maps the carrier back to that model. In Gemini API-key mode agy does
+  not offer its `auto` permission mode, so the proxy also adds Orca's
+  "Approve for me" (`auto`) mode: choosing it switches agy to `accept-edits`
+  and the proxy answers agy's remaining permission requests with the allow
+  option itself. Built-in Gemini model ids from other clients (e.g.
+  `gemini-3.1-pro-preview` or `gemini-2.5-pro`) map into the active
+  provider's catalog list — carrier families by index, others to its
+  configured model (`plugpanel model antigravity go <slug>` or `... api
+  <slug>`) — while real bridged model ids pass through. `--port`,
+  `--provider`, `--target` and `--credential` override the defaults. With
+  `--wrap`, `agy` as well as `antigravity` is wrapped.
 - **GitHub Copilot CLI**. Sets `model` in `settings.json` (`$COPILOT_HOME`,
   default `~/.copilot`). GitHub-hosted and BYOK models coexist, so switching
-  to OpenCode Go or OpenRouter also adds that provider and model to
-  `providers.json` when they are missing, with an `apiKeyCommand` that runs
-  `plugpanel key`; an entry you already have is never touched. BYOK models are
+  to OpenCode Go, OpenCode API or OpenRouter also adds that provider and model
+  to `providers.json` when they are missing, with an `apiKeyCommand` that runs
+  `plugpanel key`; an entry you already have is never touched. OpenCode API
+  adds an `opencode` OpenAI-compatible entry pointing at
+  `https://opencode.ai/inference/openai/v1`. BYOK models are
   selected as `<entry name>/<model>`. One-shots pass `--model` and point
   `COPILOT_PROVIDERS_CONFIG` at a copy with the entry, leaving your
   `providers.json` alone. Launches unset the legacy

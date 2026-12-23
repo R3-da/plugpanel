@@ -1,11 +1,13 @@
-//! Loopback bridge between a Gemini-API client (Antigravity) and OpenCode Go's
-//! Gemini-compatible endpoint.
+//! Loopback bridge between a Gemini-API client (Antigravity) and an OpenCode
+//! Gemini-compatible endpoint (Go or pay-as-you-go Console API).
 //!
 //! Antigravity cannot send custom headers and OpenCode Go requires an
 //! `x-opencode-session` header, so plugpanel runs this small proxy for the
-//! length of one launch: it injects the header, normalises function-response
-//! turns to `role: "user"` (Go's translator rejects them on a `model` turn),
-//! and streams the answer back unchanged.
+//! length of one launch: it injects the session header, normalises
+//! function-response turns to `role: "user"` (Go's translator rejects them on
+//! a `model` turn), and streams the answer back unchanged. Console API uses a
+//! Bearer token, so the bridge sends Authorization instead of x-goog-api-key
+//! for providers that ask for it.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -28,19 +30,27 @@ pub struct Config {
     pub target: String,
     pub session: String,
     pub credential: Option<String>,
-    /// Map built-in Gemini model ids to Antigravity's configured Go model.
+    /// Catalog provider whose Antigravity models and mapping this bridge serves.
+    pub provider: String,
+    /// Map built-in Gemini model ids to Antigravity's configured model.
     /// Orca's Antigravity chat discovers agy's built-in Gemini models and
     /// sends them regardless of custom models, so its default
-    /// `gemini-3.1-pro-preview` must be redirected to a Go model.
+    /// `gemini-3.1-pro-preview` must be redirected to a configured model.
     pub rewrite_gemini_models: bool,
 }
 
-/// Start a bridge on a random loopback port; returns the port.
+/// Start a bridge for OpenCode Go on a random loopback port; returns the port.
 pub fn start(target_base: &str, session: &str) -> Result<u16> {
+    start_for("go", target_base, session)
+}
+
+/// Start a bridge for one bridged provider on a random loopback port.
+pub fn start_for(provider: &str, target_base: &str, session: &str) -> Result<u16> {
     let config = Config {
         target: target_base.trim_end_matches('/').to_string(),
         session: session.to_string(),
         credential: None,
+        provider: provider.to_string(),
         rewrite_gemini_models: true,
     };
     let listener = bind(0)?;
@@ -95,9 +105,9 @@ fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
     if request.method == "GET" && path_only.ends_with("/models") {
         // Gemini clients (the Antigravity panel in Gemini.app, and ACP
         // discovery in some builds) ask the Gemini API endpoint for its model
-        // list before showing the picker. Serve the catalog's Go models here
-        // instead of asking OpenCode Go (which has no Gemini models list).
-        let body = model_list_body();
+        // list before showing the picker. Serve the catalog's bridged models
+        // here instead of asking OpenCode (whose Gemini API has no such list).
+        let body = model_list_body(&config.provider);
         return respond(&mut client, 200, "application/json", body.as_bytes());
     }
     if request.method != "POST" {
@@ -111,8 +121,8 @@ fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
                 return respond(&mut client, 500, "application/json", body.as_bytes());
             }
         },
-        None => match request.header("x-goog-api-key").filter(|key| !key.is_empty()) {
-            Some(key) => key.to_string(),
+        None => match client_key(&request) {
+            Some(key) => key,
             None => {
                 return respond(
                     &mut client,
@@ -125,19 +135,24 @@ fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
     };
     let content_type = request.header("content-type").unwrap_or("application/json");
     let body = rewrite_body(&request.body);
-    let path =
-        if config.rewrite_gemini_models { rewrite_model_path(&request.path) } else { request.path.clone() };
+    let path = if config.rewrite_gemini_models {
+        rewrite_model_path(&config.provider, &request.path)
+    } else {
+        request.path.clone()
+    };
     let url = format!("{}{}", config.target, path);
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(600))
         .build();
-    let result = agent
-        .post(&url)
-        .set("x-goog-api-key", &key)
-        .set("content-type", content_type)
-        .set("x-opencode-session", &config.session)
-        .send_bytes(&body);
+    let mut upstream =
+        agent.post(&url).set("content-type", content_type).set("x-opencode-session", &config.session);
+    if provider_uses_bearer(&config.provider) {
+        upstream = upstream.set("authorization", &format!("Bearer {key}"));
+    } else {
+        upstream = upstream.set("x-goog-api-key", &key);
+    }
+    let result = upstream.send_bytes(&body);
     match result {
         Ok(response) => stream_response(&mut client, response),
         Err(ureq::Error::Status(status, response)) => {
@@ -153,18 +168,49 @@ fn handle(mut client: TcpStream, config: &Config) -> std::io::Result<()> {
     }
 }
 
-/// A Gemini API `models` list carrying the catalog's OpenCode Go choices.
-fn model_list_body() -> String {
+/// The key a Gemini client sent (Antigravity uses x-goog-api-key; other
+/// clients may send an Authorization Bearer token).
+fn client_key(request: &Request) -> Option<String> {
+    if let Some(key) = request.header("x-goog-api-key").filter(|key| !key.is_empty()) {
+        return Some(key.to_string());
+    }
+    let header = request.header("authorization")?;
+    let (scheme, token) = header.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim().to_string()).filter(|key| !key.is_empty())
+}
+
+/// Whether a bridged provider authenticates its upstream with a Bearer token
+/// (`bridge_auth = "bearer"` in the catalog) instead of x-goog-api-key.
+fn provider_uses_bearer(provider: &str) -> bool {
+    let Ok(catalog) = crate::catalog::Catalog::load(None) else { return false };
+    let Ok(providers) = catalog.tool_providers("antigravity") else { return false };
+    providers
+        .get(provider)
+        .and_then(Value::as_object)
+        .and_then(|spec| spec.get("bridge_auth"))
+        .and_then(Value::as_str)
+        == Some("bearer")
+}
+
+/// A Gemini API `models` list carrying the catalog's bridged provider choices.
+fn model_list_body(provider: &str) -> String {
     let catalog = crate::catalog::Catalog::load(None).ok();
-    let choices: Vec<crate::tools::ModelOption> =
-        catalog.as_ref().map(crate::tools::antigravity_go_choices).unwrap_or_default();
+    let choices: Vec<crate::tools::ModelOption> = catalog
+        .as_ref()
+        .map(|catalog| crate::tools::antigravity_bridge_choices(catalog, provider))
+        .unwrap_or_default();
+    let label = catalog
+        .as_ref()
+        .map(|catalog| catalog.provider(provider).get("label").and_then(Value::as_str).unwrap_or(provider))
+        .unwrap_or(provider);
+    let description = format!("{label} model");
     let models: Vec<Value> = choices
         .into_iter()
         .map(|choice| {
             json!({
                 "name": format!("models/{}", choice.id),
                 "displayName": choice.label,
-                "description": "OpenCode Go model",
+                "description": description,
                 "version": "001",
                 "inputTokenLimit": 1048576,
                 "outputTokenLimit": 65536,
@@ -320,18 +366,21 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// Map a built-in Gemini model in a Gemini API path (`/v1beta/models/<id>:...`)
-/// to Antigravity's configured OpenCode Go model. Go models in the catalog
-/// (e.g. `deepseek-v4.1-flash`, picked with `--model` or the picker) pass
-/// through unchanged. Anything else (non-Gemini) also passes through.
-fn rewrite_model_path(path: &str) -> String {
+/// to Antigravity's configured model for `provider`. Bridged model ids in the
+/// catalog (e.g. `deepseek-v4.1-flash`, picked with `--model` or the picker)
+/// pass through unchanged. Anything else (non-Gemini) also passes through.
+fn rewrite_model_path(provider: &str, path: &str) -> String {
     let Ok(catalog) = crate::catalog::Catalog::load(None) else { return path.to_string() };
     let Ok(providers) = catalog.tool_providers("antigravity") else { return path.to_string() };
-    let Some(default) = providers.get("go").and_then(|spec| spec.get("model")).and_then(Value::as_str) else {
+    let Some(default) = providers.get(provider).and_then(|spec| spec.get("model")).and_then(Value::as_str)
+    else {
         return path.to_string();
     };
-    let go_models: Vec<String> =
-        crate::tools::antigravity_go_choices(&catalog).into_iter().map(|option| option.id).collect();
-    rewrite_model_in_path(path, default, &go_models)
+    let bridge_models: Vec<String> = crate::tools::antigravity_bridge_choices(&catalog, provider)
+        .into_iter()
+        .map(|option| option.id)
+        .collect();
+    rewrite_model_in_path(path, default, &bridge_models)
 }
 
 fn rewrite_model_in_path(path: &str, default_model: &str, go_models: &[String]) -> String {
@@ -353,7 +402,7 @@ fn rewrite_model_in_path(path: &str, default_model: &str, go_models: &[String]) 
     format!("{}{}{}", &path[..start], target, &rest[end..])
 }
 
-/// OpenCode Go's Gemini translator rejects function responses carried on a
+/// OpenCode's Gemini translator rejects function responses carried on a
 /// `model` turn ("this part requires a native Gemini target"); they belong on
 /// a `user` turn. Everything else in the body is forwarded as-is.
 fn rewrite_body(body: &[u8]) -> Vec<u8> {
