@@ -19,6 +19,15 @@ Open work, roughly in order. Done items move to [CHANGELOG.md](CHANGELOG.md).
       home-manager module), starting with `--background`.
 - [ ] Native notifications instead of `osascript` / `notify-send`.
 
+## Custom providers / gateways
+
+- [ ] Add/edit/remove custom providers (e.g. LiteLLM, company LLM gateways)
+      from `plugpanel ui` and a `plugpanel provider add` CLI command, writing
+      to a separate user-managed file (like `models.toml`) so hand-written
+      `catalog.toml` comments stay intact.
+- [ ] README example showing how to configure a custom LLM gateway in
+      `catalog.toml`.
+
 ## Later
 
 - [ ] `plugpanel check [tool] [provider]`: a routing smoke test that sends a
