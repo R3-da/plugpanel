@@ -268,6 +268,7 @@ pub fn build_state(catalog: &Catalog, logins: &mut LoginTable) -> Result<Value> 
             "key_source": key_source.as_deref().map(display),
             "key_tried": key_tried,
             "key_saved": key_source.as_deref() == Some(store.as_str()),
+            "builtin": catalog.builtin_providers.contains(name),
         }));
     }
 
@@ -283,6 +284,10 @@ pub fn build_state(catalog: &Catalog, logins: &mut LoginTable) -> Result<Value> 
             .collect();
         let models: Map<String, Value> =
             tool_providers.iter().map(|(p, s)| (p.clone(), json!(model_of(s)))).collect();
+        let efforts: Map<String, Value> = tool_providers
+            .iter()
+            .map(|(p, s)| (p.clone(), json!(s.as_object().and_then(catalog::effort_of))))
+            .collect();
         let model_options: Map<String, Value> = tool_providers
             .keys()
             .map(|provider| {
@@ -312,6 +317,7 @@ pub fn build_state(catalog: &Catalog, logins: &mut LoginTable) -> Result<Value> 
             "subscription": tool.spec.get("subscription"),
             "supported": tool_providers.keys().collect::<Vec<_>>(),
             "models": models,
+            "efforts": efforts,
             "model_options": model_options,
             "one_shots": one_shots,
             "switch_command": switch,
@@ -358,6 +364,9 @@ pub fn build_state(catalog: &Catalog, logins: &mut LoginTable) -> Result<Value> 
         "keystore": store,
         "sandbox": sandbox,
         "outdated_by": outdated_by(),
+        "effort_levels": catalog::EFFORT_LEVELS,
+        "disabled_providers": catalog.disabled_providers,
+        "disabled_tools": catalog.disabled_tools,
         "providers": providers,
         "tools": harnesses,
     }))
@@ -559,8 +568,20 @@ impl Server {
                 }
             }
             ("POST", path)
-                if ["/api/use", "/api/key", "/api/key/remove", "/api/login", "/api/model"]
-                    .contains(&path) =>
+                if [
+                    "/api/use",
+                    "/api/key",
+                    "/api/key/remove",
+                    "/api/login",
+                    "/api/model",
+                    "/api/effort",
+                    "/api/provider/add",
+                    "/api/provider/remove",
+                    "/api/provider/restore",
+                    "/api/tool/add",
+                    "/api/tool/remove",
+                ]
+                .contains(&path) =>
             {
                 if let Some(denied) = self.guard(&request, false) {
                     return denied;
@@ -598,6 +619,54 @@ impl Server {
                                 tool.set(&provider)?;
                             }
                             (message, fresh)
+                        }
+                        "/api/effort" => {
+                            let message = effort_set(&catalog, &body)?;
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            let tool = tools::get(&fresh, &field(&body, "tool")?)?;
+                            let provider = tool.resolve(&field(&body, "provider")?)?;
+                            if tool.status().ok().and_then(|s| s.provider).as_deref()
+                                == Some(provider.as_str())
+                            {
+                                if body.get("effort").is_none_or(|v| {
+                                    v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty())
+                                }) {
+                                    tool.clear_effort()?;
+                                }
+                                tool.set(&provider)?;
+                            }
+                            (message, fresh)
+                        }
+                        "/api/provider/add" => {
+                            let message = provider_add(self.catalog_path.as_deref(), &body)?;
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            (message, fresh)
+                        }
+                        "/api/provider/remove" => {
+                            let id = field(&body, "id")?;
+                            catalog::remove_provider(self.catalog_path.as_deref(), id.trim())?;
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            (format!("removed provider '{}'", id.trim()), fresh)
+                        }
+                        "/api/provider/restore" => {
+                            let id = field(&body, "id")?;
+                            catalog::restore_provider(self.catalog_path.as_deref(), id.trim())?;
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            (format!("restored provider '{}'", id.trim()), fresh)
+                        }
+                        "/api/tool/add" => {
+                            let id = field(&body, "id")?;
+                            let label = body.get("label").and_then(Value::as_str);
+                            let binary = body.get("binary").and_then(Value::as_str);
+                            catalog::add_tool(self.catalog_path.as_deref(), id.trim(), label, binary)?;
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            (format!("enabled harness '{}'", id.trim()), fresh)
+                        }
+                        "/api/tool/remove" => {
+                            let id = field(&body, "id")?;
+                            catalog::remove_tool(self.catalog_path.as_deref(), id.trim())?;
+                            let fresh = Catalog::load(self.catalog_path.as_deref())?;
+                            (format!("removed harness '{}'", id.trim()), fresh)
                         }
                         _ => (start_login(&catalog, &body, &mut logins)?, catalog),
                     };
@@ -677,6 +746,53 @@ fn model_set(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
         Some(model) => format!("{}: {provider}: model {model}", tool.label()),
         None => format!("{}: {provider}: model back to the catalog default", tool.label()),
     })
+}
+
+/// Pick (or with `effort: null`, reset) the reasoning effort of one link.
+fn effort_set(catalog: &Catalog, body: &Map<String, Value>) -> Result<String> {
+    let tool = installed(catalog, &field(body, "tool")?)?;
+    let provider = tool.resolve(&field(body, "provider")?)?;
+    let effort = match body.get("effort") {
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Some(Value::Null) | None => None,
+        Some(_) => return Err(Error("the effort must be text".into())),
+    };
+    catalog::set_effort_override(tool.name, &provider, effort.as_deref())?;
+    Ok(match &effort {
+        Some(effort) => format!("{}: {provider}: effort {effort}", tool.label()),
+        None => format!("{}: {provider}: effort back to default", tool.label()),
+    })
+}
+
+fn provider_add(catalog_path: Option<&Path>, body: &Map<String, Value>) -> Result<String> {
+    let id = field(body, "id")?;
+    let label = body.get("label").and_then(Value::as_str).unwrap_or("");
+    let description = body.get("description").and_then(Value::as_str).unwrap_or("");
+    let base_url = body.get("base_url").and_then(Value::as_str).unwrap_or("");
+    let anthropic_base_url = body.get("anthropic_base_url").and_then(Value::as_str);
+    let env_var = body.get("env_var").and_then(Value::as_str).unwrap_or("");
+    let models_url = body.get("models_url").and_then(Value::as_str).unwrap_or("");
+    let models_auth = body.get("models_auth").and_then(Value::as_str).unwrap_or("bearer");
+    let default_model = body.get("default_model").and_then(Value::as_str).unwrap_or("");
+    let tools: Vec<String> = body
+        .get("tools")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(String::from).collect())
+        .unwrap_or_default();
+    let new = catalog::NewProvider {
+        id: &id,
+        label,
+        description,
+        base_url,
+        anthropic_base_url,
+        env_var,
+        models_url,
+        models_auth,
+        default_model,
+        tools: &tools,
+    };
+    catalog::add_provider(catalog_path, &new)?;
+    Ok(format!("added provider '{}'", id.trim()))
 }
 
 /// Start the harness's own login in the background; it opens the browser.

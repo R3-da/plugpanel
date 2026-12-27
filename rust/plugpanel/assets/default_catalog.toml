@@ -135,6 +135,9 @@ label = "Gemini API"
 description = "Gemini API key, in GEMINI_API_KEY"
 aliases = ["gemini-api"]
 credential = "gemini"
+models_url = "https://generativelanguage.googleapis.com/v1beta/openai/models"
+models_auth = "bearer"
+shim_names = ["gemini"]
 # What `antigravity models` lists in Gemini API key mode.
 models = [
   "Gemini 4 Neon (High)",
@@ -325,6 +328,19 @@ name = "OpenRouter"
 base_url = "https://openrouter.ai/api/v1"
 wire_api = "responses"
 
+[tools.codex.providers.gemini]
+model = "gemini-2.5-pro"
+model_provider = "gemini"
+models = [
+  { slug = "gemini-2.5-pro", name = "Gemini 2.5 Pro" },
+  { slug = "gemini-2.5-flash", name = "Gemini 2.5 Flash" },
+]
+
+[tools.codex.providers.gemini.provider_table]
+name = "Gemini API"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+wire_api = "responses"
+
 # ---------------------------------------------------------------------------
 # OpenCode: `plugpanel use opencode <provider>` sets model/small_model in
 # opencode.jsonc (the config outranks the TUI's recent list) and puts the
@@ -354,6 +370,16 @@ model = "openrouter/deepseek/deepseek-v4.1-flash"
 model_id = "openrouter/{slug}"
 small_model = "openrouter/deepseek/deepseek-v4.1-flash"
 key_env = ["OPENROUTER_API_KEY"]
+
+[tools.opencode.providers.gemini]
+model = "google/gemini-2.5-pro"
+model_id = "google/{slug}"
+small_model = "google/gemini-2.5-flash"
+key_env = ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]
+models = [
+  { slug = "google/gemini-2.5-pro", name = "Gemini 2.5 Pro" },
+  { slug = "google/gemini-2.5-flash", name = "Gemini 2.5 Flash" },
+]
 
 # ---------------------------------------------------------------------------
 # Kilo:`plugpanel use kilo <provider>` sets model/small_model in kilo.jsonc
@@ -387,6 +413,16 @@ model = "openrouter/deepseek/deepseek-v4.1-flash"
 model_id = "openrouter/{slug}"
 small_model = "openrouter/deepseek/deepseek-v4.1-flash"
 key_env = ["OPENROUTER_API_KEY"]
+
+[tools.kilo.providers.gemini]
+model = "google/gemini-2.5-pro"
+model_id = "google/{slug}"
+small_model = "google/gemini-2.5-flash"
+key_env = ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]
+models = [
+  { slug = "google/gemini-2.5-pro", name = "Gemini 2.5 Pro" },
+  { slug = "google/gemini-2.5-flash", name = "Gemini 2.5 Flash" },
+]
 
 # ---------------------------------------------------------------------------
 # Pi: `plugpanel use pi <provider>` sets defaultProvider, defaultModel and an
@@ -423,6 +459,16 @@ model = "deepseek/deepseek-v4.1-flash"
 key_env = ["OPENROUTER_API_KEY"]
 api_key_flag = true
 
+[tools.pi.providers.gemini]
+provider = "google"
+model = "gemini-2.5-pro"
+key_env = ["GEMINI_API_KEY"]
+api_key_flag = true
+models = [
+  { slug = "gemini-2.5-pro", name = "Gemini 2.5 Pro" },
+  { slug = "gemini-2.5-flash", name = "Gemini 2.5 Flash" },
+]
+
 # ---------------------------------------------------------------------------
 # Hermes: `plugpanel use hermes <provider>` runs `hermes config set` for
 # model.provider and model.default, so unrelated settings are preserved.
@@ -453,6 +499,15 @@ key_env = ["OPENCODE_ZEN_API_KEY", "OPENCODE_API_KEY"]
 provider = "openrouter"
 model = "deepseek/deepseek-v4.1-flash"
 key_env = ["OPENROUTER_API_KEY"]
+
+[tools.hermes.providers.gemini]
+provider = "google"
+model = "gemini-2.5-pro"
+key_env = ["GEMINI_API_KEY"]
+models = [
+  { slug = "gemini-2.5-pro", name = "Gemini 2.5 Pro" },
+  { slug = "gemini-2.5-flash", name = "Gemini 2.5 Flash" },
+]
 
 # ---------------------------------------------------------------------------
 # GitHub Copilot CLI: `plugpanel use copilot <provider>` sets `model` in
@@ -499,6 +554,19 @@ model = "deepseek/deepseek-v4.1-flash"
 name = "openrouter"
 type = "openai"
 baseUrl = "https://openrouter.ai/api/v1"
+wireApi = "completions"
+
+[tools.copilot.providers.gemini]
+model = "gemini-2.5-pro"
+models = [
+  { slug = "gemini-2.5-pro", name = "Gemini 2.5 Pro" },
+  { slug = "gemini-2.5-flash", name = "Gemini 2.5 Flash" },
+]
+
+[tools.copilot.providers.gemini.provider_entry]
+name = "gemini"
+type = "openai"
+baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/"
 wireApi = "completions"
 
 # ---------------------------------------------------------------------------

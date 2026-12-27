@@ -11,6 +11,22 @@ plugpanel writes may change between minor versions.
 
 ### Added
 
+- **Gemini API across OpenAI-compatible harnesses** (`codex`, `opencode`, `kilo`,
+  `pi`, `hermes`, `copilot`) with `models_url`, bearer auth, and `gemini` shim
+  names, alongside existing Antigravity support.
+- **Reasoning effort overrides** (`low`, `medium`, `high`, `xhigh`) via
+  `plugpanel effort <tool> <provider> [level|--reset]`, `POST /api/effort`,
+  the routing page detail table, and the desktop tray menu. Applied to
+  Claude Code (`CLAUDE_CODE_EFFORT_LEVEL`), Codex (`model_reasoning_effort` in
+  `config.toml` and launch args), and Pi (`defaultThinkingLevel`).
+- **Add/remove/restore providers and harnesses in the routing page**
+  (`POST /api/provider/add`, `/api/provider/remove`, `/api/provider/restore`,
+  `/api/tool/add`, `/api/tool/remove`), with **+ Add** modals and remove
+  controls, plus one-click restore for removed built-in providers.
+- **Richer desktop tray menu** (`plugpanel-desktop`): per-harness **Model** and
+  **Effort** submenus, **Copy launch command**, and **Refresh status**;
+  `--print-menu` also prints active model and effort.
+
 - **OpenCode API as a provider (`api`)** — the pay-as-you-go OpenCode Console
   API, alongside OpenCode Go, across all eight harnesses. One credential
   (`opencode-api`, read from `OPENCODE_API_KEY`, `OPENCODE_ZEN_API_KEY` or

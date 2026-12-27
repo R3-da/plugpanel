@@ -910,7 +910,10 @@ fn install_shims_with_explicit_command() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, ["codex-api", "codex-go", "codex-openai", "codex-openrouter", "codex-or", "cxuse"]);
+    assert_eq!(
+        names,
+        ["codex-api", "codex-gemini", "codex-go", "codex-openai", "codex-openrouter", "codex-or", "cxuse"]
+    );
     contains(&home.read("shim-bin/codex-go"), "exec /opt/plugpanel/bin/plugpanel run codex go");
 }
 
@@ -939,4 +942,33 @@ fn self_command_defaults_to_this_binary() {
     let helper = home.read_json(".claude/settings.json")["apiKeyHelper"].as_str().unwrap().to_string();
     assert!(helper.ends_with(" key opencode-go"), "{helper}");
     contains(&helper, "plugpanel");
+}
+
+#[test]
+fn effort_command_applies_to_codex_claude_and_pi_and_resets() {
+    let home = Home::new();
+
+    // Codex: writes model_reasoning_effort and removes on --reset.
+    home.ok(&["use", "codex", "go"]);
+    let out = home.ok(&["effort", "codex", "go", "high"]);
+    contains(&out, "effort high (applied)");
+    contains(&home.read(".codex/config.toml"), "model_reasoning_effort = \"high\"");
+    let show = home.ok(&["effort", "codex", "go"]);
+    contains(&show, "high");
+    home.ok(&["effort", "codex", "go", "--reset"]);
+    assert!(!home.read(".codex/config.toml").contains("model_reasoning_effort"));
+
+    // Claude Code: writes CLAUDE_CODE_EFFORT_LEVEL and removes on --reset.
+    home.ok(&["use", "claude", "go"]);
+    home.ok(&["effort", "claude", "go", "medium"]);
+    assert_eq!(home.read_json(".claude/settings.json")["env"]["CLAUDE_CODE_EFFORT_LEVEL"], "medium");
+    home.ok(&["effort", "claude", "go", "--reset"]);
+    assert!(home.read_json(".claude/settings.json")["env"].get("CLAUDE_CODE_EFFORT_LEVEL").is_none());
+
+    // Pi: writes defaultThinkingLevel and removes on --reset.
+    home.ok(&["use", "pi", "go"]);
+    home.ok(&["effort", "pi", "go", "xhigh"]);
+    assert_eq!(home.read_json(".pi/agent/settings.json")["defaultThinkingLevel"], "xhigh");
+    home.ok(&["effort", "pi", "go", "--reset"]);
+    assert!(home.read_json(".pi/agent/settings.json").get("defaultThinkingLevel").is_none());
 }

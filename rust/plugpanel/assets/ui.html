@@ -92,6 +92,20 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 24px 48px; }
   font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--muted); margin: 0 0 2px; font-weight: 600;
 }
+.col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card .title .spacer { flex: 1; }
+.icon-rm {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 15px; line-height: 1; padding: 2px 5px; border-radius: 6px; opacity: .65;
+}
+.icon-rm:hover { opacity: 1; color: var(--warn); background: var(--surface-2); }
+dialog.key-dialog label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+dialog.key-dialog select, .effort-select {
+  font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text); width: 100%;
+}
+dialog.key-dialog .checks { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 6px; font-size: 13px; }
+dialog.key-dialog .checks label { display: inline-flex; align-items: center; gap: 5px; margin: 0; color: var(--text); }
 svg.links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
 svg.links .cable { transition: opacity .15s; }
 svg.links .cord { fill: none; stroke-width: 2.5; stroke-linecap: round; transition: stroke-width .15s; }
@@ -197,11 +211,12 @@ dialog.key-dialog::backdrop { background: rgba(20, 20, 19, .35); }
 .detail p { margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
 .table-wrap { overflow-x: auto; }
 .detail table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 520px; table-layout: fixed; }
-.detail th:nth-child(1), .detail td:nth-child(1) { width: 24%; }
-.detail th:nth-child(2), .detail td:nth-child(2) { width: 36%; }
-.detail th:nth-child(3), .detail td:nth-child(3),
-.detail th:nth-child(4), .detail td:nth-child(4) { width: 20%; }
-.detail td:nth-child(3), .detail td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; }
+.detail th:nth-child(1), .detail td:nth-child(1) { width: 20%; }
+.detail th:nth-child(2), .detail td:nth-child(2) { width: 32%; }
+.detail th:nth-child(3), .detail td:nth-child(3) { width: 14%; }
+.detail th:nth-child(4), .detail td:nth-child(4),
+.detail th:nth-child(5), .detail td:nth-child(5) { width: 17%; }
+.detail td:nth-child(4), .detail td:nth-child(5) { overflow: hidden; text-overflow: ellipsis; }
 .detail code { white-space: nowrap; }
 .detail th, .detail td { text-align: left; padding: 6px 10px 6px 0; border-top: 1px solid var(--border); vertical-align: top; }
 .detail th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; border-top: none; }
@@ -298,8 +313,8 @@ dialog.key-dialog::backdrop { background: rgba(20, 20, 19, .35); }
   <div id="sandbox"></div>
   <div class="board" id="board">
     <svg class="links" id="links" aria-hidden="true"></svg>
-    <section class="col col-tools" aria-label="Harnesses"><h2>Harnesses</h2><div class="col" id="tools"></div></section>
-    <section class="col col-providers" aria-label="Providers"><h2>Providers</h2><div class="col" id="providers"></div></section>
+    <section class="col col-tools" aria-label="Harnesses"><div class="col-head"><h2>Harnesses</h2><button class="act" type="button" id="add-tool-btn">+ Add</button></div><div class="col" id="tools"></div></section>
+    <section class="col col-providers" aria-label="Providers"><div class="col-head"><h2>Providers</h2><button class="act" type="button" id="add-provider-btn">+ Add</button></div><div class="col" id="providers"></div></section>
   </div>
   <div id="detail"></div>
   <div id="where" class="where"></div>
@@ -314,6 +329,51 @@ dialog.key-dialog::backdrop { background: rgba(20, 20, 19, .35); }
     <div class="buttons">
       <button class="act" type="button" id="key-cancel">Cancel</button>
       <button class="act primary" type="submit" id="key-save">Save key</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="key-dialog" id="provider-dialog" aria-labelledby="provider-dialog-title">
+  <form method="dialog" id="provider-form">
+    <h3 id="provider-dialog-title">Add provider</h3>
+    <div id="prov-restore"></div>
+    <p>Saves a custom provider into your user catalog and wires it into the selected harnesses.</p>
+    <label for="prov-id">ID (lowercase, digits, - or _)</label>
+    <input id="prov-id" placeholder="deepseek" required>
+    <label for="prov-label">Label</label>
+    <input id="prov-label" placeholder="DeepSeek">
+    <label for="prov-desc">Description</label>
+    <input id="prov-desc" placeholder="OpenAI-compatible endpoint">
+    <label for="prov-base">OpenAI-compatible base URL</label>
+    <input id="prov-base" placeholder="https://api.deepseek.com/v1">
+    <label for="prov-anth">Anthropic-compatible base URL (optional, for Claude Code)</label>
+    <input id="prov-anth" placeholder="https://api.deepseek.com/anthropic">
+    <label for="prov-env">API key environment variable (optional)</label>
+    <input id="prov-env" placeholder="DEEPSEEK_API_KEY">
+    <label for="prov-model">Default model (optional)</label>
+    <input id="prov-model" placeholder="deepseek-chat">
+    <label>Wire into harnesses</label>
+    <div class="checks" id="prov-tools"></div>
+    <div class="error" id="prov-error" role="alert"></div>
+    <div class="buttons">
+      <button class="act" type="button" id="prov-cancel">Cancel</button>
+      <button class="act primary" type="submit" id="prov-save">Save provider</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="key-dialog" id="tool-dialog" aria-labelledby="tool-dialog-title">
+  <form method="dialog" id="tool-form">
+    <h3 id="tool-dialog-title">Add / enable harness</h3>
+    <p>Re-enable a removed built-in harness or customize its label and binary path.</p>
+    <label for="tool-select">Harness</label>
+    <select id="tool-select"></select>
+    <label for="tool-label">Custom label (optional)</label>
+    <input id="tool-label" placeholder="Leave blank for default">
+    <label for="tool-binary">Binary name or path (optional)</label>
+    <input id="tool-binary" placeholder="Leave blank for default">
+    <div class="error" id="tool-error" role="alert"></div>
+    <div class="buttons">
+      <button class="act" type="button" id="tool-cancel">Cancel</button>
+      <button class="act primary" type="submit" id="tool-save">Save harness</button>
     </div>
   </form>
 </dialog>
@@ -474,14 +534,17 @@ function providerCard(provider) {
     tabindex: "0",
     dataset: { provider: provider.id },
     "aria-label": `${provider.label}. ${provider.description}`,
-    onclick: (event) => { if (!event.target.closest(".access")) pick(); },
+    onclick: (event) => { if (!event.target.closest(".access") && !event.target.closest(".icon-rm")) pick(); },
     onkeydown: (event) => {
       if (event.target !== event.currentTarget) return;
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(); }
     },
   },
     el("div", { class: "title" },
-      el("span", { class: "swatch", style: `background:${color(provider.id)}` }), provider.label),
+      el("span", { class: "swatch", style: `background:${color(provider.id)}` }), provider.label,
+      el("span", { class: "spacer" }),
+      el("button", { class: "icon-rm", type: "button", title: `Remove ${provider.label}`,
+        "aria-label": `Remove ${provider.label}`, onclick: () => removeProvider(provider) }, "\u00d7")),
     el("div", { class: "meta" }, provider.description),
     el("div", { class: "access" }, accessRows(provider)),
     linked.length ? el("div", { class: "linked" }, linked.map((t) => el("span", { class: "chip" }, t.label))) : null,
@@ -512,23 +575,35 @@ function renderDetail() {
       "Tip: select a harness to see the equivalent commands. Press Esc to cancel a selection."));
     return;
   }
+  const effortLevels = state.effort_levels || ["low", "medium", "high", "xhigh"];
   const rows = tool.supported.map((id) => {
     const provider = providerById(id);
     const current = tool.provider === id;
+    const currentEffort = (tool.efforts && tool.efforts[id]) || "";
+    const effortSelect = el("select", {
+      class: "effort-select",
+      "aria-label": `Reasoning effort for ${tool.label} on ${provider ? provider.label : id}`,
+      onchange: (event) => setEffort(tool, id, event.target.value || null),
+    },
+      el("option", { value: "", selected: !currentEffort }, "Default"),
+      ...effortLevels.map((lvl) => el("option", { value: lvl, selected: currentEffort === lvl }, lvl)));
     return el("tr", {},
       el("td", {}, el("span", { class: "swatch", style: `background:${color(id)};display:inline-block;margin-right:6px` }),
         provider ? provider.label : id, current ? el("span", { class: "chip ok", style: "margin-left:6px" }, "current") : null),
       el("td", { class: "model" }, modelPicker(tool, id)),
+      el("td", {}, effortSelect),
       el("td", {}, el("code", {}, `${tool.switch_command || "plugpanel use " + tool.id} ${id}`)),
       el("td", {}, el("code", {}, tool.one_shots[id])),
     );
   });
   detail.replaceChildren(el("div", { class: "detail" },
-    el("h3", {}, `${tool.label}: pick a provider`),
+    el("h3", {}, `${tool.label}: pick a provider`,
+      el("span", { style: "flex:1" }),
+      el("button", { class: "act quiet", type: "button", onclick: () => removeTool(tool) }, "Remove harness")),
     pathList([["binary", tool.binary || "not found on PATH", !!tool.binary],
       ...tool.files.map((f) => [f.label, f.path, f.exists])]),
     el("div", { class: "table-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", {}, "Provider"), el("th", {}, "Model"), el("th", {}, "Switch"), el("th", {}, "One run only"))),
+      el("thead", {}, el("tr", {}, el("th", {}, "Provider"), el("th", {}, "Model"), el("th", {}, "Effort"), el("th", {}, "Switch"), el("th", {}, "One run only"))),
       el("tbody", {}, rows))),
   ));
 }
@@ -820,6 +895,148 @@ async function setModel(tool, providerId, model) {
     toast(error.message, true);
   }
 }
+
+async function setEffort(tool, providerId, effort) {
+  try {
+    const result = await api("/api/effort", {
+      method: "POST",
+      body: JSON.stringify({ tool: tool.id, provider: providerId, effort }),
+    });
+    apply(result.state, true);
+    toast(result.message);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function removeProvider(provider) {
+  if (!confirm(`Remove provider "${provider.label}"?${provider.builtin ? " You can re-add it later from your catalog." : ""}`)) return;
+  try {
+    const result = await api("/api/provider/remove", {
+      method: "POST",
+      body: JSON.stringify({ id: provider.id }),
+    });
+    apply(result.state, true);
+    toast(result.message);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function removeTool(tool) {
+  if (!confirm(`Hide harness "${tool.label}"? You can re-enable it anytime with "+ Add".`)) return;
+  try {
+    const result = await api("/api/tool/remove", {
+      method: "POST",
+      body: JSON.stringify({ id: tool.id }),
+    });
+    selected = null;
+    apply(result.state, true);
+    toast(result.message);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+const KNOWN_TOOLS = ["claude", "codex", "opencode", "kilo", "pi", "hermes", "copilot", "antigravity"];
+
+$("add-provider-btn").addEventListener("click", () => {
+  $("prov-error").textContent = "";
+  $("provider-form").reset();
+  const disabled = state?.disabled_providers || [];
+  const restore = $("prov-restore");
+  if (disabled.length) {
+    restore.replaceChildren(
+      el("p", { style: "margin:0 0 8px;font-size:12.5px" }, "Removed built-in providers: ",
+        ...disabled.map((id) => el("button", {
+          class: "act",
+          type: "button",
+          style: "margin-right:6px;margin-top:4px",
+          onclick: () => restoreProvider(id),
+        }, `Restore ${id}`))));
+  } else {
+    restore.replaceChildren();
+  }
+  const wrap = $("prov-tools");
+  wrap.replaceChildren(...["codex", "opencode", "kilo", "pi", "hermes", "copilot", "claude"].map((t) =>
+    el("label", {}, el("input", { type: "checkbox", value: t, checked: t !== "claude" }), t)));
+  $("provider-dialog").showModal();
+  $("prov-id").focus();
+});
+
+async function restoreProvider(id) {
+  try {
+    const result = await api("/api/provider/restore", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+    $("provider-dialog").close();
+    apply(result.state, true);
+    toast(result.message);
+  } catch (error) {
+    $("prov-error").textContent = error.message;
+  }
+}
+$("prov-cancel").addEventListener("click", () => $("provider-dialog").close());
+$("provider-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const tools = [...$("prov-tools").querySelectorAll("input:checked")].map((c) => c.value);
+  $("prov-save").disabled = true;
+  try {
+    const result = await api("/api/provider/add", {
+      method: "POST",
+      body: JSON.stringify({
+        id: $("prov-id").value.trim(),
+        label: $("prov-label").value.trim(),
+        description: $("prov-desc").value.trim(),
+        base_url: $("prov-base").value.trim(),
+        anthropic_base_url: $("prov-anth").value.trim(),
+        env_var: $("prov-env").value.trim(),
+        default_model: $("prov-model").value.trim(),
+        tools,
+      }),
+    });
+    $("provider-dialog").close();
+    apply(result.state, true);
+    toast(result.message);
+  } catch (error) {
+    $("prov-error").textContent = error.message;
+  } finally {
+    $("prov-save").disabled = false;
+  }
+});
+
+$("add-tool-btn").addEventListener("click", () => {
+  $("tool-error").textContent = "";
+  $("tool-form").reset();
+  const disabled = state?.disabled_tools || [];
+  const options = [...new Set([...disabled, ...KNOWN_TOOLS])];
+  $("tool-select").replaceChildren(...options.map((id) =>
+    el("option", { value: id }, disabled.includes(id) ? `${id} (disabled)` : id)));
+  $("tool-dialog").showModal();
+});
+$("tool-cancel").addEventListener("click", () => $("tool-dialog").close());
+$("tool-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("tool-save").disabled = true;
+  try {
+    const result = await api("/api/tool/add", {
+      method: "POST",
+      body: JSON.stringify({
+        id: $("tool-select").value,
+        label: $("tool-label").value.trim() || undefined,
+        binary: $("tool-binary").value.trim() || undefined,
+      }),
+    });
+    $("tool-dialog").close();
+    apply(result.state, true);
+    toast(result.message);
+  } catch (error) {
+    $("tool-error").textContent = error.message;
+  } finally {
+    $("tool-save").disabled = false;
+  }
+});
 
 function markTargets() {
   const active = drag?.moved ? drag.tool : selected;

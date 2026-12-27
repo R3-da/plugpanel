@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use plugpanel::catalog::Catalog;
+use plugpanel::catalog::{self, Catalog, EFFORT_LEVELS};
 use plugpanel::tools::{self, which_harness};
 use plugpanel::util::{realpath, which_any};
 use serde_json::Value;
@@ -40,6 +40,9 @@ struct Entry {
     installed: bool,
     current: Option<String>,
     detail: String,
+    current_model: Option<String>,
+    current_effort: Option<String>,
+    model_options: Vec<(String, String)>,
     providers: Vec<(String, String)>,
 }
 
@@ -78,12 +81,32 @@ fn snapshot() -> Snapshot {
             .tool_providers(name)
             .map(|p| p.keys().map(|k| (k.clone(), provider_label(&catalog, k))).collect())
             .unwrap_or_default();
+        let (current_model, current_effort, model_options) = if let Some(provider) = current.as_deref() {
+            let link_spec = catalog.tool_providers(name).ok().and_then(|p| p.get(provider));
+            let model = link_spec
+                .and_then(|s| s.get("model"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            let effort = link_spec.and_then(Value::as_object).and_then(catalog::effort_of);
+            let options = tools::model_options(&catalog, name, provider)
+                .into_iter()
+                .take(30)
+                .map(|o| (o.id, o.label))
+                .collect();
+            (model, effort, options)
+        } else {
+            (None, None, Vec::new())
+        };
         entries.push(Entry {
             id: name.to_string(),
             label: tool.label(),
             installed,
             current,
             detail,
+            current_model,
+            current_effort,
+            model_options,
             providers,
         });
     }
@@ -114,10 +137,14 @@ fn build_menu(app: &AppHandle, snap: &Snapshot) -> tauri::Result<Menu<Wry>> {
         };
         let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
         if entry.installed {
+            let status_text = match &entry.current_effort {
+                Some(effort) => format!("{} · effort: {effort}", entry.detail),
+                None => entry.detail.clone(),
+            };
             items.push(Box::new(MenuItem::with_id(
                 app,
                 format!("detail:{}", entry.id),
-                &entry.detail,
+                status_text,
                 false,
                 None::<&str>,
             )?));
@@ -133,11 +160,80 @@ fn build_menu(app: &AppHandle, snap: &Snapshot) -> tauri::Result<Menu<Wry>> {
                     None::<&str>,
                 )?));
             }
+            if let Some(provider) = &entry.current {
+                items.push(Box::new(PredefinedMenuItem::separator(app)?));
+                // Model submenu
+                let mut model_items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
+                for (id, label) in &entry.model_options {
+                    let checked = entry.current_model.as_deref() == Some(id.as_str());
+                    let text = if label != id { format!("{label} ({id})") } else { id.clone() };
+                    model_items.push(Box::new(CheckMenuItem::with_id(
+                        app,
+                        format!("model:{}:{provider}:{id}", entry.id),
+                        text,
+                        true,
+                        checked,
+                        None::<&str>,
+                    )?));
+                }
+                if !model_items.is_empty() {
+                    model_items.push(Box::new(PredefinedMenuItem::separator(app)?));
+                }
+                model_items.push(Box::new(MenuItem::with_id(
+                    app,
+                    format!("model:{}:{provider}:__reset", entry.id),
+                    "Reset to catalog default",
+                    true,
+                    None::<&str>,
+                )?));
+                let model_refs: Vec<&dyn IsMenuItem<Wry>> = model_items.iter().map(|i| i.as_ref()).collect();
+                let model_title = match &entry.current_model {
+                    Some(m) => format!("Model — {m}"),
+                    None => "Model — default".into(),
+                };
+                items.push(Box::new(Submenu::with_items(app, model_title, true, &model_refs)?));
+
+                // Effort submenu
+                let mut effort_items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
+                effort_items.push(Box::new(CheckMenuItem::with_id(
+                    app,
+                    format!("effort:{}:{provider}:__reset", entry.id),
+                    "Default",
+                    true,
+                    entry.current_effort.is_none(),
+                    None::<&str>,
+                )?));
+                for level in EFFORT_LEVELS {
+                    effort_items.push(Box::new(CheckMenuItem::with_id(
+                        app,
+                        format!("effort:{}:{provider}:{level}", entry.id),
+                        level,
+                        true,
+                        entry.current_effort.as_deref() == Some(level),
+                        None::<&str>,
+                    )?));
+                }
+                let effort_refs: Vec<&dyn IsMenuItem<Wry>> =
+                    effort_items.iter().map(|i| i.as_ref()).collect();
+                let effort_title = match &entry.current_effort {
+                    Some(e) => format!("Effort — {e}"),
+                    None => "Effort — default".into(),
+                };
+                items.push(Box::new(Submenu::with_items(app, effort_title, true, &effort_refs)?));
+                items.push(Box::new(MenuItem::with_id(
+                    app,
+                    format!("copy:{}:{provider}", entry.id),
+                    format!("Copy `plugpanel run {} {provider}`", entry.id),
+                    true,
+                    None::<&str>,
+                )?));
+            }
         }
         let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|i| i.as_ref()).collect();
         menu.append(&Submenu::with_items(app, title, entry.installed, &refs)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(app, "refresh", "Refresh status", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "open", "Open routing page…", true, None::<&str>)?)?;
     if snap.update.is_some() {
         menu.append(&MenuItem::with_id(
@@ -228,6 +324,77 @@ fn switch(app: &AppHandle, last: Arc<Mutex<Option<Snapshot>>>, tool: String, pro
     });
 }
 
+fn set_model(
+    app: &AppHandle,
+    last: Arc<Mutex<Option<Snapshot>>>,
+    tool: String,
+    provider: String,
+    model: Option<String>,
+) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let result = catalog::set_model_override(&tool, &provider, model.as_deref()).and_then(|_| {
+            let catalog = Catalog::load(None)?;
+            let t = tools::get(&catalog, &tool)?;
+            t.set(&provider)
+        });
+        match result {
+            Ok(message) => notify(&message),
+            Err(error) => notify(&format!("Model change failed: {error}")),
+        }
+        *last.lock().unwrap() = None;
+        refresh(&app, last);
+    });
+}
+
+fn set_effort(
+    app: &AppHandle,
+    last: Arc<Mutex<Option<Snapshot>>>,
+    tool: String,
+    provider: String,
+    effort: Option<String>,
+) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let result = catalog::set_effort_override(&tool, &provider, effort.as_deref()).and_then(|_| {
+            let catalog = Catalog::load(None)?;
+            let t = tools::get(&catalog, &tool)?;
+            if effort.is_none() {
+                t.clear_effort()?;
+            }
+            t.set(&provider)
+        });
+        match result {
+            Ok(message) => notify(&message),
+            Err(error) => notify(&format!("Effort change failed: {error}")),
+        }
+        *last.lock().unwrap() = None;
+        refresh(&app, last);
+    });
+}
+
+fn copy_text(text: &str) {
+    let cmd = if cfg!(target_os = "macos") {
+        Some(("pbcopy", &[][..]))
+    } else if which_any("wl-copy").is_some() {
+        Some(("wl-copy", &[][..]))
+    } else if which_any("xclip").is_some() {
+        Some(("xclip", &["-selection", "clipboard"][..]))
+    } else {
+        None
+    };
+    if let Some((bin, args)) = cmd {
+        if let Ok(mut child) = Command::new(bin).args(args).stdin(std::process::Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                use std::io::Write;
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+            notify(&format!("Copied: {text}"));
+        }
+    }
+}
+
 fn open_window(app: &AppHandle, url: &str) {
     if let Some(window) = app.get_webview_window(WINDOW) {
         let _ = window.show();
@@ -295,6 +462,12 @@ fn print_menu() {
             let mark = if entry.current.as_deref() == Some(provider.as_str()) { "x" } else { " " };
             println!("  [{mark}] {label} ({provider})");
         }
+        if let Some(model) = &entry.current_model {
+            println!("  model: {model}");
+        }
+        if let Some(effort) = &entry.current_effort {
+            println!("  effort: {effort}");
+        }
     }
     if let Some(update) = &snap.update {
         println!("update available: {}", update.display());
@@ -346,6 +519,29 @@ fn main() {
                             if let Some((tool, provider)) = rest.split_once(':') {
                                 switch(app, Arc::clone(&menu_last), tool.into(), provider.into());
                             }
+                        } else if let Some(rest) = id.strip_prefix("model:") {
+                            let mut parts = rest.splitn(3, ':');
+                            if let (Some(tool), Some(provider), Some(model)) =
+                                (parts.next(), parts.next(), parts.next())
+                            {
+                                let model = (model != "__reset").then(|| model.to_string());
+                                set_model(app, Arc::clone(&menu_last), tool.into(), provider.into(), model);
+                            }
+                        } else if let Some(rest) = id.strip_prefix("effort:") {
+                            let mut parts = rest.splitn(3, ':');
+                            if let (Some(tool), Some(provider), Some(effort)) =
+                                (parts.next(), parts.next(), parts.next())
+                            {
+                                let effort = (effort != "__reset").then(|| effort.to_string());
+                                set_effort(app, Arc::clone(&menu_last), tool.into(), provider.into(), effort);
+                            }
+                        } else if let Some(rest) = id.strip_prefix("copy:") {
+                            if let Some((tool, provider)) = rest.split_once(':') {
+                                copy_text(&format!("plugpanel run {tool} {provider}"));
+                            }
+                        } else if id == "refresh" {
+                            *menu_last.lock().unwrap() = None;
+                            refresh(app, Arc::clone(&menu_last));
                         } else if id == "open" {
                             open_window(app, &open_url);
                         } else if id == "update" {

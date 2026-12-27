@@ -16,7 +16,7 @@ use crate::util::{expand, process_env, shell_split};
 use crate::{bail, Error, Result, VERSION};
 
 const USAGE: &str = "usage: plugpanel [-h] [--version] [--catalog CATALOG] \
-{status,use,run,key,login,providers,models,model,catalog,init,doctor,install-shims,ui,uninstall-shims,bridge} ...";
+{status,use,run,key,login,providers,models,model,effort,catalog,init,doctor,install-shims,ui,uninstall-shims,bridge} ...";
 
 const HELP: &str = "\
 Switch coding-agent harnesses between subscriptions and API providers.
@@ -34,6 +34,8 @@ commands:
                                list the models each link can pick, from the provider
   model <tool> <provider> [model] [--reset]
                                show or pick the model for one harness on one provider
+  effort <tool> <provider> [level] [--reset]
+                               show or pick the reasoning effort (low, medium, high, xhigh)
   catalog [--path]             print the merged catalog as JSON
   init [--force]               write a starter user catalog
   doctor                       check binaries, configs and credentials
@@ -185,6 +187,23 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
                 }
             }
         }
+        "effort" => {
+            let (flags, _) = split_flags(&rest, &["--reset"], &[])?;
+            let words = rest_positionals(&rest, &[]);
+            match words.as_slice() {
+                [tool, provider] => {
+                    cmd_effort(&global, tool, provider, None, flags.contains(&"--reset"))?
+                }
+                [tool, provider, level] => {
+                    cmd_effort(&global, tool, provider, Some(level), flags.contains(&"--reset"))?
+                }
+                _ => {
+                    return Ok(Outcome::Usage(Usage(
+                        "the following arguments are required: tool, provider".into(),
+                    )))
+                }
+            }
+        }
         "run" => {
             let mut print = false;
             let mut words = rest.as_slice();
@@ -305,7 +324,7 @@ fn dispatch(args: Vec<String>) -> Result<Outcome> {
         other => {
             return Ok(Outcome::Usage(Usage(format!(
                 "argument command: invalid choice: '{other}' (choose from 'status', 'use', 'run', 'key', 'login', \
-'providers', 'models', 'model', 'catalog', 'init', 'doctor', 'install-shims', 'ui', 'uninstall-shims', 'bridge')"
+'providers', 'models', 'model', 'effort', 'catalog', 'init', 'doctor', 'install-shims', 'ui', 'uninstall-shims', 'bridge')"
             ))))
         }
     };
@@ -531,6 +550,44 @@ fn cmd_model(global: &Global, tool: &str, provider: &str, model: Option<&str>, r
         None => {
             let applied = if active { " (applied)" } else { "" };
             println!("{}: {provider}: model back to the catalog default{applied}", tool.label());
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_effort(global: &Global, tool: &str, provider: &str, effort: Option<&str>, reset: bool) -> Result<i32> {
+    if effort.is_some() && reset {
+        bail!("pick an effort level or --reset, not both");
+    }
+    let catalog = global.catalog()?;
+    let tool = tools::get(&catalog, tool)?;
+    let provider = tool.resolve(provider)?;
+    let current = catalog::effort_of(tool.provider_spec(&provider)?);
+    if effort.is_none() && !reset {
+        println!("{} → {provider}", tool.label());
+        println!("  effort   {}", current.as_deref().unwrap_or("default"));
+        println!("  options  {}", catalog::EFFORT_LEVELS.join(", "));
+        return Ok(0);
+    }
+
+    catalog::set_effort_override(tool.name, &provider, effort)?;
+    let fresh = Catalog::load(global.catalog.as_deref())?;
+    let fresh_tool = tools::get(&fresh, tool.name)?;
+    let active = fresh_tool.status().ok().and_then(|s| s.provider).as_deref() == Some(provider.as_str());
+    if active {
+        if effort.is_none() {
+            fresh_tool.clear_effort()?;
+        }
+        fresh_tool.set(&provider)?;
+    }
+    match effort {
+        Some(level) => {
+            let applied = if active { " (applied)" } else { "" };
+            println!("{}: {provider}: effort {level}{applied}", tool.label());
+        }
+        None => {
+            let applied = if active { " (applied)" } else { "" };
+            println!("{}: {provider}: effort back to default{applied}", tool.label());
         }
     }
     Ok(0)

@@ -33,7 +33,7 @@ fn state_describes_harnesses_and_providers() {
     assert_eq!(claude["models"]["go"], "claude-haiku-5-5");
     let codex = tool(&state, "codex");
     assert_eq!(codex["label"], "Codex");
-    assert_eq!(codex["supported"], json!(["openai", "go", "api", "openrouter"]));
+    assert_eq!(codex["supported"], json!(["openai", "go", "api", "openrouter", "gemini"]));
     assert_eq!(codex["models"]["go"], "deepseek-v4.1-flash");
     let go_options = codex["model_options"]["go"].as_array().unwrap();
     assert_eq!(go_options[0]["id"], "deepseek-v4.1-flash");
@@ -334,4 +334,73 @@ fn claude_json_login_status() {
         (!value.is_null()).then_some(value)
     });
     assert_eq!(logged_in, false);
+}
+
+#[test]
+fn effort_and_provider_harness_management_api() {
+    let home = Home::new();
+    home.fake("codex", "#!/bin/sh\nexit 0\n");
+    let server = Server::start(&home);
+
+    // Pick reasoning effort for codex on go and reset it.
+    let r = server
+        .request(Req::post("/api/effort", json!({"tool": "codex", "provider": "go", "effort": "high"})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert_eq!(tool(&body["state"], "codex")["efforts"]["go"], "high");
+
+    let r =
+        server.request(Req::post("/api/effort", json!({"tool": "codex", "provider": "go", "effort": null})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(tool(&body["state"], "codex")["efforts"]["go"].is_null());
+
+    // Add a custom provider and verify it appears and is wired into codex.
+    let r = server.request(Req::post(
+        "/api/provider/add",
+        json!({
+            "id": "deepseek",
+            "label": "DeepSeek",
+            "description": "DeepSeek API",
+            "base_url": "https://api.deepseek.com/v1",
+            "env_var": "DEEPSEEK_API_KEY",
+            "default_model": "deepseek-chat",
+            "tools": ["codex", "pi"]
+        }),
+    ));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(body["state"]["providers"].as_array().unwrap().iter().any(|p| p["id"] == "deepseek"));
+    assert!(tool(&body["state"], "codex")["supported"].as_array().unwrap().iter().any(|v| v == "deepseek"));
+
+    // Remove the custom provider.
+    let r = server.request(Req::post("/api/provider/remove", json!({"id": "deepseek"})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(!body["state"]["providers"].as_array().unwrap().iter().any(|p| p["id"] == "deepseek"));
+
+    // Remove and restore a built-in provider.
+    let r = server.request(Req::post("/api/provider/remove", json!({"id": "gemini"})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(!body["state"]["providers"].as_array().unwrap().iter().any(|p| p["id"] == "gemini"));
+    assert!(body["state"]["disabled_providers"].as_array().unwrap().iter().any(|v| v == "gemini"));
+
+    let r = server.request(Req::post("/api/provider/restore", json!({"id": "gemini"})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(body["state"]["providers"].as_array().unwrap().iter().any(|p| p["id"] == "gemini"));
+    assert!(!body["state"]["disabled_providers"].as_array().unwrap().iter().any(|v| v == "gemini"));
+
+    // Hide a harness and re-enable it.
+    let r = server.request(Req::post("/api/tool/remove", json!({"id": "kilo"})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(!body["state"]["tools"].as_array().unwrap().iter().any(|t| t["id"] == "kilo"));
+    assert!(body["state"]["disabled_tools"].as_array().unwrap().iter().any(|v| v == "kilo"));
+
+    let r = server.request(Req::post("/api/tool/add", json!({"id": "kilo"})));
+    let body = r.json();
+    assert_eq!(r.status, 200, "{body}");
+    assert!(body["state"]["tools"].as_array().unwrap().iter().any(|t| t["id"] == "kilo"));
 }

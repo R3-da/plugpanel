@@ -200,13 +200,13 @@ pub fn parse_toml(lines: &[String], path: &Path) -> Result<Object> {
     parse_toml_text(&lines.concat(), &path_str(path))
 }
 
-const TOP_KEYS: [&str; 3] = ["model", "model_provider", "model_catalog_json"];
+const TOP_KEYS: [&str; 4] = ["model", "model_provider", "model_catalog_json", "model_reasoning_effort"];
 
 fn is_section(line: &str) -> bool {
     line.trim_start().starts_with('[')
 }
 
-/// `^\s*(model|model_provider|model_catalog_json)\s*=`
+/// `^\s*(model|model_provider|model_catalog_json|model_reasoning_effort)\s*=`
 fn top_key(line: &str) -> Option<&'static str> {
     let rest = line.trim_start();
     for key in TOP_KEYS {

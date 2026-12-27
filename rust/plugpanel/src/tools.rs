@@ -603,6 +603,11 @@ impl<'a> Tool<'a> {
                 env.insert(key.into(), Value::String(model.into()));
             }
         }
+        if let Some(effort) = crate::catalog::effort_of(spec) {
+            env.insert("CLAUDE_CODE_EFFORT_LEVEL".into(), Value::String(effort));
+        } else {
+            env.shift_remove("CLAUDE_CODE_EFFORT_LEVEL");
+        }
         if env.is_empty() {
             settings.shift_remove("env");
         } else {
@@ -774,6 +779,9 @@ impl<'a> Tool<'a> {
         let mut lines = codex_lines(&path)?;
         let mut values: Vec<(&str, String)> =
             vec![("model", model.clone()), ("model_provider", model_provider.clone())];
+        if let Some(effort) = crate::catalog::effort_of(spec) {
+            values.push(("model_reasoning_effort", effort));
+        }
         let mut note = String::new();
         let mut catalog = None;
         if truthy(spec.get("models")) {
@@ -803,6 +811,17 @@ impl<'a> Tool<'a> {
         Ok(format!("codex: {provider} ({model} via {model_provider}, {}){note}", path.display()))
     }
 
+    pub fn clear_effort(&self) -> Result<()> {
+        if self.kind == Kind::Codex {
+            let path = self.config_path();
+            if path.exists() {
+                let lines = remove_top_level(&codex_lines(&path)?, &["model_reasoning_effort"]);
+                atomic_write(&path, &lines.concat())?;
+            }
+        }
+        Ok(())
+    }
+
     fn codex_status(&self) -> Result<Status> {
         let path = self.config_path();
         let config = parse_toml(&codex_lines(&path)?, &path)?;
@@ -821,6 +840,10 @@ impl<'a> Tool<'a> {
             "-m".into(),
             str_of(spec, "model").unwrap_or("").to_string(),
         ];
+        if let Some(effort) = crate::catalog::effort_of(spec) {
+            args.push("-c".to_string());
+            args.push(format!("model_reasoning_effort={effort}"));
+        }
         let path = self.config_path();
         let lines = codex_lines(&path)?;
         let existing = object(parse_toml(&lines, &path)?.get("model_providers"));
@@ -1056,9 +1079,15 @@ impl<'a> Tool<'a> {
         let path = self.config_path();
         let (target, model) = self.ids(provider)?;
         let mut settings = read_json(&path, false)?;
+        let spec = self.provider_spec(provider)?;
         settings.insert("defaultProvider".into(), json!(target));
         settings.insert("defaultModel".into(), json!(model));
         settings.insert("enabledModels".into(), json!([format!("{target}/{model}")]));
+        if let Some(effort) = crate::catalog::effort_of(spec) {
+            settings.insert("defaultThinkingLevel".into(), json!(effort));
+        } else {
+            settings.shift_remove("defaultThinkingLevel");
+        }
         write_json(&path, &settings)?;
         Ok(format!("pi: {provider} ({target}/{model}, {})", path.display()))
     }
